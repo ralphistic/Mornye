@@ -217,6 +217,10 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   bool _pausedByInterruption = false;
   bool _interruptionActive = false;
+  // An interruption can end while the serialized native pause is still pending.
+  // Only resume after that pause has completed and the session is available.
+  Future<void>? _focusLossPause;
+  int _focusInterruptionRevision = 0;
   int _usbFocusCheck = 0;
   int _callWait = 0;
   int _deniedFocusRetries = 0;
@@ -939,26 +943,34 @@ class MusicPlayerHandler extends BaseAudioHandler
               return;
             }
 
+            final revision = ++_focusInterruptionRevision;
+            // A duplicate begin must not turn the already-paused engine into
+            // a new user pause or discard the first resume intent.
+            if (_interruptionActive) return;
             _interruptionActive = true;
             _pausedByInterruption =
-                _player.state == PlaybackDeckState.playing ||
-                playbackState.value.playing;
-            unawaited(
-              _pauseForFocusLoss(reason: 'audio interruption').then((_) {
-                if (permanent) return _resumeAfterCall();
-              }),
-            );
+                !_userPaused &&
+                (_player.state == PlaybackDeckState.playing ||
+                    playbackState.value.playing);
+            if (!_pausedByInterruption) return;
+            final pause = _pauseForFocusLoss(reason: 'audio interruption');
+            _focusLossPause = pause;
+            unawaited(pause.then((_) {
+              if (permanent && revision == _focusInterruptionRevision) {
+                return _resumeAfterCall();
+              }
+            }));
           } else {
-            if (event.type == AudioInterruptionType.duck) {
-              return;
-            }
-
+            if (event.type == AudioInterruptionType.duck) return;
+            final revision = ++_focusInterruptionRevision;
             _interruptionActive = false;
             if (_pausedByInterruption &&
+                !_userPaused &&
                 event.type == AudioInterruptionType.pause &&
                 !_playbackAutomation.blocksPlayback) {
-              unawaited(_resumeAfterInterruption());
-            } else {
+              unawaited(_resumeAfterInterruption(revision));
+            } else if (_dependencies.isIOS ||
+                event.type != AudioInterruptionType.unknown) {
               _pausedByInterruption = false;
             }
           }
@@ -1114,16 +1126,22 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   /// Focus can come back while the phone is still leaving call mode, and a
   /// player resumed into that switch can stall, so it waits for the end.
-  Future<void> _resumeAfterInterruption() async {
+  Future<void> _resumeAfterInterruption(int revision) async {
     final generation = _playRequestGeneration;
+    await _focusLossPause;
+    if (_disposed || _interruptionActive || _userPaused ||
+        revision != _focusInterruptionRevision ||
+        generation != _playRequestGeneration) return;
     if (_dependencies.isAndroid && await _dependencies.callActive()) {
       if (!_disposed && generation == _playRequestGeneration) {
         _playWhenCallEnds(generation);
       }
       return;
     }
-    if (_disposed || generation != _playRequestGeneration) return;
-    if (!_pausedByInterruption) return;
+    if (_disposed || generation != _playRequestGeneration ||
+        _interruptionActive || _userPaused ||
+        revision != _focusInterruptionRevision ||
+        !_pausedByInterruption) return;
     await play();
   }
 
@@ -1160,7 +1178,7 @@ class MusicPlayerHandler extends BaseAudioHandler
     // Only a route-loss pause of playing music may resume on reconnect.
     if (noisy) _playbackAutomation.noisyPause();
     try {
-      await _pausePlayback();
+      await _pausePlayback(interruption: !noisy);
     } catch (e) {
       _log.w('Failed to pause after audio focus loss: $e');
       if (!_disposed) _broadcastState(playerState: PlaybackDeckState.paused);
@@ -3173,12 +3191,13 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   @override
   Future<void> pause() async {
+    _focusInterruptionRevision++;
     _playbackAutomation.cancelPendingActions();
     _pausedByInterruption = false;
     await _pausePlayback();
   }
 
-  Future<void> _pausePlayback() async {
+  Future<void> _pausePlayback({bool interruption = false}) async {
     _runtime.personalization.updatePlayback(
       source: mediaItem.value?.extras?['source'] as String?,
       playing: false,
@@ -3188,7 +3207,7 @@ class MusicPlayerHandler extends BaseAudioHandler
     unawaited(_runtime.ranker.flush());
     final generation = ++_playRequestGeneration;
     _switchingGeneration = 0;
-    _userPaused = true;
+    _userPaused = !interruption;
     await _player.cancelPreparation();
     await _cancelTransitions();
     await _serializeSourceChange(() async {

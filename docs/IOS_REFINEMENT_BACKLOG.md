@@ -66,3 +66,6 @@ User reports issue now intermittently absent. During failure, reopening Mornye s
 
 ### Recurrence and diagnostic gap
 User confirms failure recurred and no logs were available to copy. Prioritize inspection of background automatic track advancement and existing diagnostic infrastructure. If existing evidence is insufficient, implement bounded persistent diagnostics for successful/failed natural transitions, engine playing state and position, audio-session activation/interruption, play commands/results and Now Playing publication. Include timestamps and correlation IDs, avoid sensitive content and excessive logging, ensure export after foreground return. Verify diagnostics and regressions before device testing. No confirmed root cause or fix yet.
+
+### Latest evidence and user testing boundary
+User disabled ChatGPT Background Conversations/background voice setting and reports playback seems to work afterward. Possible inter-app audio-session conflict, not confirmed causation or permanent fix. Treat as provisional workaround; investigate source/history and automated tests before any app changes. User explicitly rejects further diagnostic-only builds and requests for logs; do not assign debugging to user. Limit device involvement to ordinary usage and final acceptance of substantive tested corrections.

@@ -973,15 +973,6 @@ class MusicPlayerHandler extends BaseAudioHandler
               );
           }
         });
-        try {
-          _iosLifecycleSupported =
-              await _iosLifecycleChannel.invokeMethod<bool>('supported') ??
-              false;
-        } catch (_) {
-          // Old iOS installations and mocked playback sessions keep the
-          // existing audio_session interruption stream.
-          _iosLifecycleSupported = false;
-        }
       }
       final session = await _dependencies.audioSession();
       _audioSession = session;
@@ -989,9 +980,12 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (_disposed) return;
       _refreshPlaybackAutomation();
 
-      if (!_iosLifecycleSupported) {
-        _subscriptions.add(session.interruptionEventStream.listen((event) {
-          if (_cast.active) return;
+      // Subscribe before querying native lifecycle support. Awaiting that
+      // platform roundtrip used to leave a startup window where the queue
+      // could play while no interruption listener was installed.
+      // The legacy stream remains attached but inert on iOS 27+.
+      _subscriptions.add(session.interruptionEventStream.listen((event) {
+          if (_cast.active || _iosLifecycleSupported) return;
           _log.d(
             'Audio interruption ${event.begin ? 'began' : 'ended'} '
             'type=${event.type} player=${_player.state} '
@@ -1008,7 +1002,6 @@ class MusicPlayerHandler extends BaseAudioHandler
             );
           }
         }));
-      }
 
       _subscriptions.add(
         session.becomingNoisyEventStream.listen((_) {
@@ -1024,6 +1017,17 @@ class MusicPlayerHandler extends BaseAudioHandler
           );
         }),
       );
+
+      if (_dependencies.isIOS) {
+        try {
+          _iosLifecycleSupported =
+              await _iosLifecycleChannel.invokeMethod<bool>('supported') ??
+              false;
+        } catch (_) {
+          // Older iOS versions and mocked sessions use the legacy stream.
+          _iosLifecycleSupported = false;
+        }
+      }
     } catch (e) {
       _log.w('Failed to configure audio session: $e');
     }

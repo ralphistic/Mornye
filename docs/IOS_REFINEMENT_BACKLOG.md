@@ -60,3 +60,6 @@ User reports music stops while using ChatGPT and requires reopening Mornye and m
 
 ### Reproduction clarification
 User confirms ordinary typing in ChatGPT while a song reaches its natural end causes playback not to continue. Investigate end-of-track queue advancement and audio-session/Now Playing continuity at the track boundary first, rather than assuming ChatGPT actively interrupts playback. Compare foreground versus background natural completion, with ChatGPT and other non-audio apps, and distinguish manual skip from automatic advance. Verify next track audio actually plays and metadata/controls update without reopening Mornye. Root cause remains unverified.
+
+### Further device evidence
+User reports issue now intermittently absent. During failure, reopening Mornye shows the next song selected at 0:00, but audio does not start until pause/play is toggled. Queue selection therefore advances in the observed case; investigate actual engine start, reported playing state, audio-session activation and background track-boundary races. State mismatch is a hypothesis, not confirmed cause. Do not mark fixed merely because it temporarily works. Capture logs around a recurrence and compare successful/failed transitions; avoid speculative changes.

@@ -157,6 +157,9 @@ class MusicPlayerHandler extends BaseAudioHandler
   final _playerSubscriptions =
       <PlaybackDeck, List<StreamSubscription<dynamic>>>{};
   AudioSession? _audioSession;
+  static const _iosLifecycleChannel =
+      MethodChannel('com.zarz.mornye/audio_lifecycle');
+  bool _iosLifecycleSupported = false;
   late final PlaybackAutomation _playbackAutomation;
   StreamSubscription<double>? _automationVolumeSubscription;
   StreamSubscription<Set<AudioDevice>>? _automationDevicesSubscription;
@@ -909,73 +912,95 @@ class MusicPlayerHandler extends BaseAudioHandler
     await player.dispose();
   }
 
-  /// Configures the OS audio session and reacts to interruptions (e.g. another
-  /// app like PowerAmp taking audio focus, or headphones unplugged) so playback
-  /// pauses and the UI/notification reflect the real state instead of staying
-  /// stuck on "playing".
+  /// Only a system-driven interruption may create an automatic resume intent.
+  /// A duplicate begin must not erase an earlier playing state.
+  void _beginSystemAudioInterruption({required bool permanent}) {
+    if (_cast.active || _disposed || _interruptionActive) return;
+    final revision = ++_focusInterruptionRevision;
+    if (_holdsUsbDac) {
+      unawaited(_keepPlayingOnUsbDac(permanent: permanent));
+      return;
+    }
+    _interruptionActive = true;
+    _pausedByInterruption = !_userPaused &&
+        (_player.state == PlaybackDeckState.playing ||
+         playbackState.value.playing);
+    if (!_pausedByInterruption) return;
+    final pause = _pauseForFocusLoss(reason: 'audio interruption');
+    _focusLossPause = pause;
+    unawaited(pause.then((_) {
+      if (permanent && revision == _focusInterruptionRevision) {
+        return _resumeAfterCall();
+      }
+    }));
+  }
+
+  void _finishSystemAudioInterruption({required bool shouldResume}) {
+    if (_disposed || _cast.active) return;
+    final revision = ++_focusInterruptionRevision;
+    _interruptionActive = false;
+    if (shouldResume && _pausedByInterruption &&
+        !_userPaused && !_playbackAutomation.blocksPlayback) {
+      unawaited(_resumeAfterInterruption(revision));
+    } else {
+      _pausedByInterruption = false;
+    }
+  }
+
+  /// Configure the shared session and observe OS interruptions. On iOS 27+
+  /// the session's recommendation is authoritative: a legacy "end" might
+  /// never arrive after another app has interrupted audio.
   Future<void> _configureAudioSession() async {
-    // audio_session models mobile audio focus; desktop has no equivalent.
     if (isDesktopPlatform) return;
     try {
+      if (_dependencies.isIOS) {
+        _iosLifecycleChannel.setMethodCallHandler((call) async {
+          if (_disposed) return;
+          switch (call.method) {
+            case 'systemInterruption':
+              _beginSystemAudioInterruption(permanent: false);
+            case 'resumeRecommendation':
+              _finishSystemAudioInterruption(
+                shouldResume: call.arguments == true,
+              );
+          }
+        });
+        try {
+          _iosLifecycleSupported =
+              await _iosLifecycleChannel.invokeMethod<bool>('supported') ??
+              false;
+        } catch (_) {
+          // Old iOS installations and mocked playback sessions keep the
+          // existing audio_session interruption stream.
+          _iosLifecycleSupported = false;
+        }
+      }
       final session = await _dependencies.audioSession();
       _audioSession = session;
       await session.configure(const AudioSessionConfiguration.music());
       if (_disposed) return;
       _refreshPlaybackAutomation();
 
-      _subscriptions.add(
-        session.interruptionEventStream.listen((event) {
+      if (!_iosLifecycleSupported) {
+        _subscriptions.add(session.interruptionEventStream.listen((event) {
           if (_cast.active) return;
           _log.d(
             'Audio interruption ${event.begin ? 'began' : 'ended'} '
             'type=${event.type} player=${_player.state} '
             'playing=${playbackState.value.playing}',
           );
+          if (event.type == AudioInterruptionType.duck) return;
           if (event.begin) {
-            if (event.type == AudioInterruptionType.duck) {
-              return;
-            }
-            // Some calls in other apps take focus for good and never give it
-            // back, so only their end can resume the music.
-            final permanent = event.type == AudioInterruptionType.unknown;
-            if (_holdsUsbDac) {
-              unawaited(_keepPlayingOnUsbDac(permanent: permanent));
-              return;
-            }
-
-            // A duplicate begin must not discard the existing resume intent.
-            if (_interruptionActive) return;
-            final revision = ++_focusInterruptionRevision;
-            _interruptionActive = true;
-            _pausedByInterruption =
-                !_userPaused &&
-                (_player.state == PlaybackDeckState.playing ||
-                    playbackState.value.playing);
-            if (!_pausedByInterruption) return;
-            final pause = _pauseForFocusLoss(reason: 'audio interruption');
-            _focusLossPause = pause;
-            unawaited(pause.then((_) {
-              if (permanent && revision == _focusInterruptionRevision) {
-                return _resumeAfterCall();
-              }
-            }));
+            _beginSystemAudioInterruption(
+              permanent: event.type == AudioInterruptionType.unknown,
+            );
           } else {
-            if (event.type == AudioInterruptionType.duck) return;
-            final revision = ++_focusInterruptionRevision;
-            _interruptionActive = false;
-            if (_pausedByInterruption &&
-                !_userPaused &&
-                event.type == AudioInterruptionType.pause &&
-                !_playbackAutomation.blocksPlayback) {
-              unawaited(_resumeAfterInterruption(revision));
-            } else {
-              // iOS unknown interruptions often represent another app taking
-              // audio focus permanently; do not resume until the user asks.
-              _pausedByInterruption = false;
-            }
+            _finishSystemAudioInterruption(
+              shouldResume: event.type == AudioInterruptionType.pause,
+            );
           }
-        }),
-      );
+        }));
+      }
 
       _subscriptions.add(
         session.becomingNoisyEventStream.listen((_) {
@@ -984,6 +1009,7 @@ class MusicPlayerHandler extends BaseAudioHandler
           final wasPlaying =
               _player.state == PlaybackDeckState.playing ||
               playbackState.value.playing;
+          ++_focusInterruptionRevision;
           _pausedByInterruption = false;
           unawaited(
             _pauseForFocusLoss(reason: 'becoming noisy', noisy: wasPlaying),

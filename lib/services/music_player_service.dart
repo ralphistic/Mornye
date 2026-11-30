@@ -1259,7 +1259,9 @@ class MusicPlayerHandler extends BaseAudioHandler
     unawaited(() async {
       await Future<void>.delayed(Duration(milliseconds: attempt == 1 ? 400 : 1100));
       if (!_isCurrentPlayRequest(generation, media) || _userPaused ||
-          _interruptionActive || _playbackAutomation.blocksPlayback) return;
+          _interruptionActive || _playbackAutomation.blocksPlayback) {
+        return;
+      }
       // Do not queue a reload while another source change is still pending.
       // _playIndex serializes it and supersedes this generation on entry.
       await _playIndex(_index, recordHistory: false, startPosition: position);
@@ -2950,7 +2952,9 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (!current()) return;
       final position = await deck.getCurrentPosition();
       if (position == null || !current() ||
-          position > beginning + const Duration(milliseconds: 100)) return;
+          position > beginning + const Duration(milliseconds: 100)) {
+        return;
+      }
       if (_iosStallRecoveries >= 1) return;
       _iosStallRecoveries++;
       _log.w('iOS playback clock stalled after a Play command; recovering');
@@ -2960,7 +2964,9 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (!current()) return;
       final resumedPosition = await deck.getCurrentPosition();
       if (resumedPosition == null || !current() ||
-          resumedPosition > position + const Duration(milliseconds: 100)) return;
+          resumedPosition > position + const Duration(milliseconds: 100)) {
+        return;
+      }
       // Reopen from the last observed position, at most once per song.
       await _playIndex(_index, recordHistory: false, startPosition: position);
     }().catchError((Object error) {

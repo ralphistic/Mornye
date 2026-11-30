@@ -60,6 +60,46 @@ void main() {
     expect(handler.mediaItem.value?.id, 'one');
   });
 
+  test('iOS explicit Play retries temporary denied focus', () async {
+    await handler.dispose();
+    var requests = 0;
+    final runtime = MusicPlayerRuntime(
+      settings: musicPlayerRuntime.settings.copyWith(gaplessPlayback: false),
+      dependencies: PlaybackDependencies(
+        isIOS: true,
+        requestAudioFocus: () async => ++requests != 2,
+      ),
+    );
+    handler = MusicPlayerHandler(runtime: runtime);
+    await handler.setQueueAndPlay(_tracks);
+    await handler.pause();
+    await handler.play();
+    expect(requests, 3);
+    expect(native.playing, contains('music-player'));
+    expect(handler.playbackState.value.playing, isTrue);
+  });
+
+  test('iOS Pause cancels explicit Play while focus retry is pending', () async {
+    await handler.dispose();
+    var requests = 0;
+    final runtime = MusicPlayerRuntime(
+      settings: musicPlayerRuntime.settings.copyWith(gaplessPlayback: false),
+      dependencies: PlaybackDependencies(
+        isIOS: true,
+        requestAudioFocus: () async => ++requests == 1,
+      ),
+    );
+    handler = MusicPlayerHandler(runtime: runtime);
+    await handler.setQueueAndPlay(_tracks);
+    await handler.pause();
+    final attempt = handler.play();
+    await _until(() => requests == 2);
+    await handler.pause();
+    await attempt;
+    expect(requests, 2);
+    expect(handler.playbackState.value.playing, isFalse);
+  });
+
   test('iOS track boundary retries temporary focus denial without a tap', () async {
     await handler.dispose();
     var focusRequests = 0;

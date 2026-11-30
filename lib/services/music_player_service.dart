@@ -3106,8 +3106,28 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (_dependencies.isAndroid) {
         _broadcastState(playerState: PlaybackDeckState.playing, loading: true);
       }
-      final focusGranted = await _activateAudioSession(generation);
+      var focusGranted = await _activateAudioSession(generation);
       if (generation != _playRequestGeneration || _disposed) return;
+      if (!focusGranted && _dependencies.isIOS) {
+        // An interrupted AVAudioSession can remain unavailable briefly
+        // after the other app releases it. Keep the explicit Play operation
+        // alive for bounded retries instead of dropping the user's tap.
+        for (final delay in const [
+          Duration(milliseconds: 250),
+          Duration(milliseconds: 600),
+          Duration(milliseconds: 1100),
+        ]) {
+          if (_disposed || generation != _playRequestGeneration ||
+              _userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) return;
+          await Future<void>.delayed(delay);
+          if (_disposed || generation != _playRequestGeneration ||
+              _userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) return;
+          focusGranted = await _activateAudioSession(generation);
+          if (focusGranted) break;
+        }
+      }
       if (!focusGranted) {
         await _player.pause();
         if (generation == _playRequestGeneration && !_disposed) {

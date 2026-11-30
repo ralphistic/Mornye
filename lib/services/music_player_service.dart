@@ -160,6 +160,7 @@ class MusicPlayerHandler extends BaseAudioHandler
   static const _iosLifecycleChannel =
       MethodChannel('com.zarz.mornye/audio_lifecycle');
   bool _iosLifecycleSupported = false;
+  int? _iosDeferredPlayGeneration;
   late final PlaybackAutomation _playbackAutomation;
   StreamSubscription<double>? _automationVolumeSubscription;
   StreamSubscription<Set<AudioDevice>>? _automationDevicesSubscription;
@@ -939,11 +940,16 @@ class MusicPlayerHandler extends BaseAudioHandler
     if (_disposed || _cast.active) return;
     final revision = ++_focusInterruptionRevision;
     _interruptionActive = false;
+    final deferred = _dependencies.isIOS &&
+        _iosDeferredPlayGeneration == _playRequestGeneration &&
+        !_userPaused && !_playbackAutomation.blocksPlayback;
+    _iosDeferredPlayGeneration = null;
     if (shouldResume && _pausedByInterruption &&
         !_userPaused && !_playbackAutomation.blocksPlayback) {
       unawaited(_resumeAfterInterruption(revision));
     } else {
       _pausedByInterruption = false;
+      if (shouldResume && deferred) unawaited(play());
     }
   }
 
@@ -2612,6 +2618,12 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (!focusGranted) {
         _sourceReady = false;
         _pendingRestorePosition = effectiveStartPosition;
+        if (_dependencies.isIOS && !_userPaused &&
+            !_playbackAutomation.blocksPlayback) {
+          // A recommendation may arrive long after a failed background
+          // handoff. Resume only the still-current source, never after Pause.
+          _iosDeferredPlayGeneration = generation;
+        }
         await _player.pause();
         if (_isCurrentPlayRequest(generation, media)) {
           _broadcastState(playerState: PlaybackDeckState.paused);
@@ -3155,6 +3167,10 @@ class MusicPlayerHandler extends BaseAudioHandler
         }
       }
       if (!focusGranted) {
+        if (_dependencies.isIOS && !_userPaused &&
+            !_playbackAutomation.blocksPlayback) {
+          _iosDeferredPlayGeneration = generation;
+        }
         await _player.pause();
         if (generation == _playRequestGeneration && !_disposed) {
           _broadcastState(playerState: PlaybackDeckState.paused);
@@ -3237,6 +3253,7 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   @override
   Future<void> pause() async {
+    _iosDeferredPlayGeneration = null;
     _focusInterruptionRevision++;
     _playbackAutomation.cancelPendingActions();
     _pausedByInterruption = false;

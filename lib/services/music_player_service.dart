@@ -2923,8 +2923,15 @@ class MusicPlayerHandler extends BaseAudioHandler
     _playbackAutomation.manualPlaybackRequested();
     final activeOperation = _activePlayOperation;
     if (activeOperation != null) {
+      // An in-flight Play can finish with the next track prepared but paused
+      // (for example when another iOS app temporarily owns audio focus).
+      // Do not silently discard a second explicit Play in that case.
       await activeOperation;
-      return;
+      if (_disposed || _userPaused ||
+          (_sourceReady && _player.state == PlaybackDeckState.playing)) {
+        return;
+      }
+      return play();
     }
 
     final operation = _playInternal();

@@ -62,6 +62,51 @@ void main() {
     expect(handler.mediaItem.value?.id, 'one');
   });
 
+  test('iOS track boundary retries temporary focus denial without a tap', () async {
+    await handler.dispose();
+    var focusRequests = 0;
+    final runtime = MusicPlayerRuntime(
+      settings: musicPlayerRuntime.settings.copyWith(gaplessPlayback: false),
+      dependencies: PlaybackDependencies(
+        isIOS: true,
+        requestAudioFocus: () async => ++focusRequests != 2,
+      ),
+    );
+    handler = MusicPlayerHandler(runtime: runtime);
+    await handler.setQueueAndPlay(_tracks);
+    await native.complete('music-player');
+    await _until(() => handler.mediaItem.value?.id == 'two');
+    await _until(() => native.resumedSources.contains(_tracks[1].source));
+
+    expect(focusRequests, greaterThanOrEqualTo(3));
+    expect(handler.playbackState.value.playing, isTrue);
+    expect(handler.mediaItem.value?.id, 'two');
+  });
+
+  test('explicit Pause cancels pending iOS focus recovery', () async {
+    await handler.dispose();
+    var focusRequests = 0;
+    final runtime = MusicPlayerRuntime(
+      settings: musicPlayerRuntime.settings.copyWith(gaplessPlayback: false),
+      dependencies: PlaybackDependencies(
+        isIOS: true,
+        requestAudioFocus: () async => ++focusRequests == 1,
+      ),
+    );
+    handler = MusicPlayerHandler(runtime: runtime);
+    await handler.setQueueAndPlay(_tracks);
+    await native.complete('music-player');
+    await _until(() => handler.mediaItem.value?.id == 'two' &&
+        handler.playbackState.value.processingState == AudioProcessingState.ready &&
+        !handler.playbackState.value.playing);
+    await handler.pause();
+    await Future<void>.delayed(const Duration(milliseconds: 550));
+
+    expect(focusRequests, 2);
+    expect(handler.playbackState.value.playing, isFalse);
+    expect(native.resumedSources, isNot(contains(_tracks[1].source)));
+  });
+
   group('playback failures', () {
     test('runtime error stays on the song and Play retries it', () async {
       await handler.setQueueAndPlay(_tracks);

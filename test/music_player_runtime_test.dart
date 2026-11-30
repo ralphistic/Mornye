@@ -1140,6 +1140,39 @@ void main() {
       expect(states.every((state) => state.playing), isTrue);
     });
 
+    test('legacy interruption listener attaches before slow native support probe', () async {
+      const lifecycle = MethodChannel('com.zarz.mornye/audio_lifecycle');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final allowProbe = Completer<bool>();
+      messenger.setMockMethodCallHandler(lifecycle, (call) async {
+        if (call.method == 'supported') return allowProbe.future;
+        return null;
+      });
+      addTearDown(() {
+        if (!allowProbe.isCompleted) allowProbe.complete(false);
+        messenger.setMockMethodCallHandler(lifecycle, null);
+        messenger.setMessageHandler(lifecycle.name, null);
+      });
+
+      final session = _Session();
+      final deck = _CastDeck();
+      final player = await _runtime(
+        isIOS: true, session: session, createDeck: (_) => deck,
+        settings: const AppSettings(pauseOnMute: false, gaplessPlayback: false,
+          autoplay: false, autoMix: false),
+      ).initialize();
+      await player.setQueueAndPlay(songs);
+      // A blocked native version check must never prevent focus-loss events
+      // from pausing an already-playing queue.
+      await until(() => session.interruptions.hasListener);
+      session.interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      );
+      await until(() => !player.playbackState.value.playing);
+      expect(player.mediaItem.value?.id, songs.first.id);
+      allowProbe.complete(false);
+    });
+
     test('iOS 27 lifecycle recommendation resumes when legacy end is missing', () async {
       const lifecycle = MethodChannel('com.zarz.mornye/audio_lifecycle');
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

@@ -949,7 +949,9 @@ class MusicPlayerHandler extends BaseAudioHandler
       unawaited(_resumeAfterInterruption(revision));
     } else {
       _pausedByInterruption = false;
-      if (shouldResume && deferred) unawaited(play());
+      if (shouldResume && deferred) {
+        unawaited(play());
+      }
     }
   }
 
@@ -1160,7 +1162,9 @@ class MusicPlayerHandler extends BaseAudioHandler
   /// player resumed into that switch can stall, so it waits for the end.
   Future<void> _resumeAfterInterruption(int revision) async {
     final pause = _focusLossPause;
-    if (pause != null) await pause;
+    if (pause != null) {
+      await pause;
+    }
     final generation = _playRequestGeneration;
     if (_disposed || _interruptionActive || _userPaused ||
         revision != _focusInterruptionRevision) return;
@@ -1173,7 +1177,9 @@ class MusicPlayerHandler extends BaseAudioHandler
     if (_disposed || generation != _playRequestGeneration ||
         _interruptionActive || _userPaused ||
         revision != _focusInterruptionRevision ||
-        !_pausedByInterruption) return;
+        !_pausedByInterruption) {
+      return;
+    }
     await play();
   }
 
@@ -3157,11 +3163,15 @@ class MusicPlayerHandler extends BaseAudioHandler
         ]) {
           if (_disposed || generation != _playRequestGeneration ||
               _userPaused || _interruptionActive ||
-              _playbackAutomation.blocksPlayback) return;
+              _playbackAutomation.blocksPlayback) {
+            return;
+          }
           await Future<void>.delayed(delay);
           if (_disposed || generation != _playRequestGeneration ||
               _userPaused || _interruptionActive ||
-              _playbackAutomation.blocksPlayback) return;
+              _playbackAutomation.blocksPlayback) {
+            return;
+          }
           focusGranted = await _activateAudioSession(generation);
           if (focusGranted) break;
         }

@@ -308,6 +308,7 @@ class _MusicGapless {
     );
     handler._lastPeriodicPersistAt = DateTime.now();
     unawaited(handler._refreshIosControlsAfterTransition());
+    handler._watchIosPlaybackProgress(current, next);
     unawaited(handler._persistSession(position: Duration.zero));
     if (!next.isNetwork) {
       unawaited(handler._recoverEmbeddedArtwork(next, current));

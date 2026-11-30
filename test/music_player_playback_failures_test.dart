@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/music_player_service.dart';
 
@@ -57,6 +58,40 @@ void main() {
     expect(grants, 3);
     expect(native.playing, contains('music-player'));
     expect(handler.playbackState.value.playing, isTrue);
+    expect(handler.mediaItem.value?.id, 'one');
+  });
+
+  test('iOS 27 recommendation retries a deferred Play after focus refusal', () async {
+    await handler.dispose();
+    const lifecycle = MethodChannel('com.zarz.mornye/audio_lifecycle');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(lifecycle, (call) async =>
+        call.method == 'supported');
+    addTearDown(() => messenger.setMockMethodCallHandler(lifecycle, null));
+
+    var allowFocus = false;
+    final runtime = MusicPlayerRuntime(
+      settings: musicPlayerRuntime.settings.copyWith(gaplessPlayback: false),
+      dependencies: PlaybackDependencies(
+        isIOS: true,
+        requestAudioFocus: () async => allowFocus,
+      ),
+    );
+    handler = MusicPlayerHandler(runtime: runtime);
+    await handler.setQueueAndPlay(_tracks);
+    expect(handler.playbackState.value.playing, isFalse);
+    expect(native.playing, isEmpty);
+
+    allowFocus = true;
+    unawaited(messenger.handlePlatformMessage(
+      lifecycle.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('resumeRecommendation', true),
+      ),
+      (_) {},
+    ));
+    await _until(() => handler.playbackState.value.playing &&
+        native.playing.contains('music-player'));
     expect(handler.mediaItem.value?.id, 'one');
   });
 

@@ -2923,11 +2923,11 @@ class MusicPlayerHandler extends BaseAudioHandler
         !playbackState.value.playing || mediaItem.value == null) {
       return;
     }
-    try {
-      await AudioService.refreshNowPlayingInfo();
-    } catch (error) {
-      _log.w('Could not publish iOS controls after transition: $error');
-    }
+    // A native gapless handoff never calls _activateAudioSession: its next
+    // player starts directly from the completion callback. Reassert the
+    // process-wide music category and Now Playing ownership after the handoff,
+    // as we already do when a video surface temporarily changes the session.
+    await restoreIosNowPlaying();
   }
 
   Future<void> _handlePlayerComplete() async {

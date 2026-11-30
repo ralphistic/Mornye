@@ -123,7 +123,7 @@ void main() {
     handler = MusicPlayerHandler(runtime: runtime);
     native.stalled.add('music-player');
     await handler.setQueueAndPlay(_tracks);
-    native.clocks['music-player'] = time.stopwatch()..start();
+    native.clocks['music-player'] = Stopwatch()..start();
     await _until(() => native.resumedSources.length >= 2);
     // Once playback starts moving, the recovery must not reload the file.
     native.stalled.remove('music-player');

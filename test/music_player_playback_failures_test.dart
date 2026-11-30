@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/playable_media.dart';
+import 'package:mornye/services/music_player_service.dart';
+import 'package:mornye/services/music_player_runtime.dart';
 
 import 'support/music_player_automix_harness.dart';
 
@@ -26,6 +29,37 @@ void main() {
     for (final track in _tracks) {
       await File(track.source).writeAsBytes([0]);
     }
+  });
+
+  test('Play requested during transient focus denial is not dropped', () async {
+    await handler.dispose();
+    final firstFocus = Completer<bool>();
+    var grants = 0;
+    final runtime = MusicPlayerRuntime(
+      settings: musicPlayerRuntime.settings.copyWith(gaplessPlayback: false),
+      dependencies: PlaybackDependencies(
+        isIOS: true,
+        requestAudioFocus: () {
+          grants++;
+          if (grants == 2) return firstFocus.future;
+          return Future<bool>.value(true);
+        },
+      ),
+    );
+    handler = MusicPlayerHandler(runtime: runtime);
+    await handler.setQueueAndPlay(_tracks);
+    await handler.pause();
+
+    final firstPlay = handler.play();
+    await _until(() => grants == 2);
+    final secondPlay = handler.play();
+    firstFocus.complete(false);
+    await Future.wait([firstPlay, secondPlay]);
+
+    expect(grants, 3);
+    expect(native.playing, contains('music-player'));
+    expect(handler.playbackState.value.playing, isTrue);
+    expect(handler.mediaItem.value?.id, 'one');
   });
 
   group('playback failures', () {

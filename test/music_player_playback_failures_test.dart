@@ -94,9 +94,8 @@ void main() {
     handler = MusicPlayerHandler(runtime: runtime);
     await handler.setQueueAndPlay(_tracks);
     await native.complete('music-player');
-    await _until(() => handler.mediaItem.value?.id == 'two' &&
-        handler.playbackState.value.processingState == AudioProcessingState.ready &&
-        !handler.playbackState.value.playing);
+    await _until(() => focusRequests == 2 &&
+        handler.mediaItem.value?.id == 'two');
     await handler.pause();
     await Future<void>.delayed(const Duration(milliseconds: 550));
 

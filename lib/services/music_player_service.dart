@@ -1201,6 +1201,11 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   Future<bool> _activateAudioSession(int generation) async {
     if (_cast.active) return true;
+    if (generation != _playRequestGeneration || _disposed) return false;
+    // Keep focus denial/recovery testable on hosts without iOS audio hardware.
+    if (_dependencies.requestAudioFocus case final request?) {
+      return request();
+    }
     if (isDesktopPlatform) return true;
     try {
       // Android 15+ rejects background focus requests without an active

@@ -107,6 +107,33 @@ void main() {
     expect(native.resumedSources, isNot(contains(_tracks[1].source)));
   });
 
+  test('iOS recovers a zero-progress native playback start once', () async {
+    await handler.dispose();
+    var focusRequests = 0;
+    final runtime = MusicPlayerRuntime(
+      settings: musicPlayerRuntime.settings.copyWith(gaplessPlayback: false),
+      dependencies: PlaybackDependencies(
+        isIOS: true,
+        requestAudioFocus: () async {
+          focusRequests++;
+          return true;
+        },
+      ),
+    );
+    handler = MusicPlayerHandler(runtime: runtime);
+    native.stalled.add('music-player');
+    await handler.setQueueAndPlay(_tracks);
+    native.clocks['music-player'] = time.stopwatch()..start();
+    await _until(() => native.resumedSources.length >= 2);
+    // Once playback starts moving, the recovery must not reload the file.
+    native.stalled.remove('music-player');
+    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    expect(focusRequests, 2);
+    expect(native.resumedSources, hasLength(2));
+    expect(handler.mediaItem.value?.id, 'one');
+    expect(handler.playbackState.value.playing, isTrue);
+  });
+
   group('playback failures', () {
     test('runtime error stays on the song and Play retries it', () async {
       await handler.setQueueAndPlay(_tracks);

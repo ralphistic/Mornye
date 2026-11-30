@@ -13,3 +13,44 @@ Build 176 (9fb249b1bca725c9994d26ee29498ff0756b9fad; iOS workflow 45915199170) p
 
 ## Regression guardrails
 Preserve artwork correctness and ICC color correction, rapid skip artwork, Albums/Recently Added scrolling, playback session restoration, shuffle/repeat persistence, background playback and lock-screen/Control Center artwork, folder picker, status-bar tap-to-top, Liquid Glass, library data, favorites, playlists and statistics. Keep original installation untouched. No speculative changes or disabled tests. Record measured results, device feedback, failed approaches and exact next steps here as work progresses.
+
+## Authoritative continuation checkpoint
+This is a living project-state record, not just a wishlist. Read before changing code. Historical entries below are reconstructed from prior development conversation checkpoints; where direct device evidence is missing, recheck the original logs or ask for targeted testing. Never upgrade an automated pass to device confirmation.
+
+### Build history
+- 169: diagnostic phase, artwork and local folder picker investigation.
+- 171: combined v5.4.5 artwork freshness and ICC correction, rapid-skip artwork, Loved Songs/playlist relinking, session persistence and background playback work. User confirmed rapid skipping and playback while using ChatGPT; session restore, background artwork and repeat/shuffle still had failures.
+- 172: background artwork decoupled from Flutter decoding; independent shuffle/repeat persistence; session restore improvements. User reported everything felt good except last song/position restoration.
+- 173: prior database inspection found healthy app_state.db but no persisted session rows or pending WAL; logs repeatedly reported "Failed to update persisted playback session: Bad state: No element". Unsafe SQLite encoding query assumption removed; tested against user's database copy. Run 45797199027 passed; user reported restoration seemed to work.
+- 174: Albums/Recently Added scrolling artwork preparation with bounded thumbnail caching. User subsequently reported intermittent scrolling and Now Playing transition stutter absent in original app.
+- 175: status-bar tap-to-top and reduced competing artwork work during Now Playing transitions. Deprecated test import caused analyzer failure; corrected. Successful run 45907608542, artifact 15159759320.
+- 176: user reported long Songs pagination stalls, delayed artwork on manual selection and details navigation (not on Next/Previous), and increasing stutter over time. Changes targeted bounded pagination deadlines, prefetch, immediate thumbnails, deferred sharp artwork, cache memory pressure and redundant processing. Initial run 45913091109 failed async BuildContext lint in queue_tab_navigation.dart. First correction b4e1ea66e309cf8ce4f44721e3a608221c18301b incorrectly substituted context.mounted and failed run 45914999508 with additional issues. Successful correction captures context.isMornye before async gaps and retains State mounted checks. Final app-code commit 9fb249b1bca725c9994d26ee29498ff0756b9fad; run 45915199170 passed dedicated Dart, Rust and iOS packaging jobs. Desktop run 45915203320 passed; general CI 45915203299 failed (cause not established here). Do not repeat the failed context.mount approach or suppress lint/tests.
+
+### Device-confirmed or previously accepted behavior
+- Corrected washed-out artwork/color; stale or wrong Songs artwork and duplicate Loved Songs addressed in previous device tests.
+- Rapid skip artwork and playback while using ChatGPT previously worked.
+- Session restoration reported working after Build 173; repeat/shuffle and background artwork previously reported improved/accepted, but retest after later changes.
+- Folder picker worked with matching signing configuration.
+- Build 176 details artwork initially lower resolution then sharp: observed and explicitly tolerable, not a final refinement.
+- All historical acceptances require regression protection; not proof that every behavior still works in Build 176.
+
+### Open issues and acceptance checklist
+- Build 176 actual iPhone pagination, manual selection latency, details transition smoothness, Now Playing open/close, and sustained responsiveness remain unconfirmed.
+- Verify fast scroll in Albums/Recently Added and Songs, no indefinite loading, correct artwork with rapid transport, background next-track playback and artwork, session position after relaunch, shuffle/repeat, tap-to-top, folder picker, and preservation of library/favorites/playlists/statistics.
+- Investigate separate general CI failure before claiming repository-wide green status.
+- Deferred refinements remain in original sections above.
+
+### Installation and reproducibility
+- Latest verified app build: 176; unsigned IPA artifact 15161894828, run 45915199170. https://github.com/ralphistic/Mornye/actions/runs/45915199170/artifacts/15161894828
+- User is iPhone-only. Keep original Mornye installation and data untouched; use separate test identity app.thunder8325.lettuce7119. Feather: matching Distribution certificate/profile, Default signing, File Sharing ON, Remove Provisioning OFF, Experimental Features OFF. Feather does not have the Signulous "Match Provisioning Identifier" option. Prefer updating existing test installation when signing identity permits; do not delete original or test data casually.
+- Documentation-only commits do not themselves constitute a new verified application build.
+
+### Avoid / engineering rules
+- Do not block publication of a whole song page on decoding every cover; do not decode entire library at full resolution or allow unbounded caches.
+- Do not introduce delays merely to hide artwork transitions; do not sacrifice original visual fidelity, ICC correctness, Liquid Glass or original responsiveness.
+- Do not guess repeatedly, disable tests, assume build success proves behavior, or overwrite accepted behavior. Inspect code/logs and reproduce, then test changes and regressions.
+- Keep failed approaches and evidence in this record. For every new build record commit, workflow, artifact, tests, device feedback, unresolved items and exact next action.
+- Respect user session limit: check real time at start and every five tool calls, no new steps after 12 minutes, stop by 15 minutes, leave checkpoint; run long CI asynchronously.
+
+### Exact next action
+Collect Build 176 real-device feedback on pagination, manual selection, details and Now Playing navigation, and sustained stutter. If a problem remains, isolate with evidence before implementing another fix. If responsiveness is accepted, prioritize deferred seamless artwork refinement only if it can preserve performance. No application code change is required merely to maintain this record.

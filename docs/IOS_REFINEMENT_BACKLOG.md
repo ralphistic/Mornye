@@ -63,3 +63,6 @@ User confirms ordinary typing in ChatGPT while a song reaches its natural end ca
 
 ### Further device evidence
 User reports issue now intermittently absent. During failure, reopening Mornye shows the next song selected at 0:00, but audio does not start until pause/play is toggled. Queue selection therefore advances in the observed case; investigate actual engine start, reported playing state, audio-session activation and background track-boundary races. State mismatch is a hypothesis, not confirmed cause. Do not mark fixed merely because it temporarily works. Capture logs around a recurrence and compare successful/failed transitions; avoid speculative changes.
+
+### Recurrence and diagnostic gap
+User confirms failure recurred and no logs were available to copy. Prioritize inspection of background automatic track advancement and existing diagnostic infrastructure. If existing evidence is insufficient, implement bounded persistent diagnostics for successful/failed natural transitions, engine playing state and position, audio-session activation/interruption, play commands/results and Now Playing publication. Include timestamps and correlation IDs, avoid sensitive content and excessive logging, ensure export after foreground return. Verify diagnostics and regressions before device testing. No confirmed root cause or fix yet.

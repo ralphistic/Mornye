@@ -2968,16 +2968,24 @@ class MusicPlayerHandler extends BaseAudioHandler
     }));
   }
 
-  Future<void> _refreshIosControlsAfterTransition() async {
+  Future<void> _refreshIosControlsAfterTransition({
+    bool reassertAudioSession = false,
+  }) async {
     if (!_dependencies.isIOS || _disposed || _userPaused || _interruptionActive ||
         !playbackState.value.playing || mediaItem.value == null) {
       return;
     }
-    // A native gapless handoff never calls _activateAudioSession: its next
-    // player starts directly from the completion callback. Reassert the
-    // process-wide music category and Now Playing ownership after the handoff,
-    // as we already do when a video surface temporarily changes the session.
-    await restoreIosNowPlaying();
+    try {
+      if (reassertAudioSession) {
+        // Unlike ordinary track starts, a native gapless handoff bypasses
+        // _activateAudioSession. Restore session ownership only in that path.
+        await restoreIosNowPlaying();
+      } else {
+        await AudioService.refreshNowPlayingInfo();
+      }
+    } catch (error) {
+      _log.w('Could not publish iOS controls after transition: $error');
+    }
   }
 
   Future<void> _handlePlayerComplete() async {

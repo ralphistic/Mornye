@@ -1140,6 +1140,46 @@ void main() {
       expect(states.every((state) => state.playing), isTrue);
     });
 
+    test('iOS 27 lifecycle recommendation resumes when legacy end is missing', () async {
+      const lifecycle = MethodChannel('com.zarz.mornye/audio_lifecycle');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(lifecycle, (call) async {
+        if (call.method == 'supported') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(lifecycle, null));
+
+      void nativeEvent(String method, [Object? arguments]) {
+        messenger.handlePlatformMessage(
+          lifecycle.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall(method, arguments),
+          ),
+          (_) {},
+        );
+      }
+
+      final session = _Session();
+      final pauseStarted = Completer<void>();
+      final releasePause = Completer<void>();
+      final deck = _DelayedInterruptionDeck(pauseStarted, releasePause);
+      final player = await _runtime(
+        isIOS: true, session: session, createDeck: (_) => deck,
+        settings: const AppSettings(pauseOnMute: false, gaplessPlayback: false,
+          autoplay: false, autoMix: false),
+      ).initialize();
+      await player.setQueueAndPlay(songs);
+      nativeEvent('systemInterruption');
+      await pauseStarted.future.timeout(const Duration(seconds: 3));
+      // On iOS 27 the recommendation may arrive without a legacy "end".
+      nativeEvent('resumeRecommendation', true);
+      releasePause.complete();
+      await until(() => deck.state == PlaybackDeckState.playing &&
+          player.playbackState.value.playing);
+      expect(deck.resumes, 2);
+      expect(player.mediaItem.value?.id, songs.first.id);
+    });
+
     test('interruption end while native pause is pending resumes exactly once', () async {
       final session = _Session();
       final pauseStarted = Completer<void>();

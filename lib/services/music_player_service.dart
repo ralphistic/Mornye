@@ -1127,11 +1127,11 @@ class MusicPlayerHandler extends BaseAudioHandler
   /// Focus can come back while the phone is still leaving call mode, and a
   /// player resumed into that switch can stall, so it waits for the end.
   Future<void> _resumeAfterInterruption(int revision) async {
+    final pause = _focusLossPause;
+    if (pause != null) await pause;
     final generation = _playRequestGeneration;
-    await _focusLossPause;
     if (_disposed || _interruptionActive || _userPaused ||
-        revision != _focusInterruptionRevision ||
-        generation != _playRequestGeneration) return;
+        revision != _focusInterruptionRevision) return;
     if (_dependencies.isAndroid && await _dependencies.callActive()) {
       if (!_disposed && generation == _playRequestGeneration) {
         _playWhenCallEnds(generation);

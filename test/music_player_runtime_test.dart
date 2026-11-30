@@ -1106,6 +1106,11 @@ void main() {
       } finally {
         gate.complete();
       }
+      // The protected handoff now waits for actual playback progress.
+      // Simulate the native clock advancing rather than a stalled engine.
+      await until(() => deck.state == PlaybackDeckState.playing);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      deck.position = const Duration(seconds: 1);
       await until(() => methods.any((call) => call.method == 'finishMusicTransition'));
       expect(deck.state, PlaybackDeckState.playing);
       expect(player.playbackState.value.processingState, AudioProcessingState.ready);

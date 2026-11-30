@@ -3,9 +3,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mornye/services/playable_media.dart';
 import 'package:mornye/services/music_player_service.dart';
-import 'package:mornye/services/music_player_runtime.dart';
 
 import 'support/music_player_automix_harness.dart';
 

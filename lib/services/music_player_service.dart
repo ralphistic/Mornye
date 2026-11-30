@@ -223,6 +223,7 @@ class MusicPlayerHandler extends BaseAudioHandler
   String? _iosStallRecoverySource;
   int _iosStallRecoveries = 0;
   int _iosProgressCheckRevision = 0;
+  Future<void>? _iosProgressCheck;
   bool _userPaused = false;
   // Position saved with the restored session; applied on the first play().
   Duration? _pendingRestorePosition;
@@ -2901,7 +2902,16 @@ class MusicPlayerHandler extends BaseAudioHandler
     }
   }
 
-  Future<void> _finishTransition(Future<int?> ticket) async {
+  Future<void> _finishTransition(Future<int?> ticket, {Future<void>? after}) async {
+    if (_dependencies.isIOS && after != null) {
+      try {
+        // Allow the clock to establish actual playback while native holds
+        // a finite background-task ticket. Never outlive its 8s deadline.
+        await after.timeout(const Duration(seconds: 4));
+      } catch (_) {
+        // The native ticket still has its independent deadline.
+      }
+    }
     final token = await ticket;
     if (token == null) return;
     try {
@@ -2931,7 +2941,7 @@ class MusicPlayerHandler extends BaseAudioHandler
         !_interruptionActive &&
         playbackState.value.playing &&
         !_playbackAutomation.blocksPlayback;
-    unawaited(() async {
+    final check = () async {
       if (!current()) return;
       final beginning = await deck.getCurrentPosition();
       if (beginning == null || !current()) return;
@@ -2958,7 +2968,9 @@ class MusicPlayerHandler extends BaseAudioHandler
       await _playIndex(_index, recordHistory: false, startPosition: position);
     }().catchError((Object error) {
       _log.w('iOS playback clock recovery failed: $error');
-    }));
+    });
+    _iosProgressCheck = check;
+    unawaited(check);
   }
 
   Future<void> _refreshIosControlsAfterTransition({
@@ -3005,7 +3017,7 @@ class MusicPlayerHandler extends BaseAudioHandler
       await _onComplete();
     } finally {
       _completing = false;
-      unawaited(_finishTransition(ticket));
+      unawaited(_finishTransition(ticket, after: _iosProgressCheck));
     }
   }
 

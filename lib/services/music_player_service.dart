@@ -220,8 +220,6 @@ class MusicPlayerHandler extends BaseAudioHandler
   int _usbFocusCheck = 0;
   int _callWait = 0;
   int _deniedFocusRetries = 0;
-  String? _iosFocusRecoverySource;
-  int _iosFocusRecoveryAttempts = 0;
   String? _iosStallRecoverySource;
   int _iosStallRecoveries = 0;
   int _iosProgressCheckRevision = 0;
@@ -1239,35 +1237,6 @@ class MusicPlayerHandler extends BaseAudioHandler
       _log.w('Failed to activate audio session: $e');
       return false;
     }
-  }
-
-  /// A competing iOS audio session can deny focus at the boundary between
-  /// songs. The queue has already selected the next song, but no source was
-  /// started; without recovery it sits indefinitely at 0:00. Retry only a
-  /// bounded number of times while the same unpaused selection is current.
-  void _scheduleIosFocusRecovery(
-    int generation,
-    PlayableMedia media,
-    Duration position,
-  ) {
-    if (_iosFocusRecoverySource != media.source) {
-      _iosFocusRecoverySource = media.source;
-      _iosFocusRecoveryAttempts = 0;
-    }
-    if (_iosFocusRecoveryAttempts >= 2) return;
-    final attempt = ++_iosFocusRecoveryAttempts;
-    unawaited(() async {
-      await Future<void>.delayed(Duration(milliseconds: attempt == 1 ? 400 : 1100));
-      if (!_isCurrentPlayRequest(generation, media) || _userPaused ||
-          _interruptionActive || _playbackAutomation.blocksPlayback) {
-        return;
-      }
-      // Do not queue a reload while another source change is still pending.
-      // _playIndex serializes it and supersedes this generation on entry.
-      await _playIndex(_index, recordHistory: false, startPosition: position);
-    }().catchError((Object error) {
-      _log.w('Could not retry iOS audio focus after track handoff: $error');
-    }));
   }
 
   // Required on some Android builds because audio_session manages focus.
@@ -2570,19 +2539,37 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (!_isCurrentPlayRequest(generation, media)) return;
       await _player.configureOutput();
       if (!_isCurrentPlayRequest(generation, media)) return;
-      final focusGranted =
-          startPaused || await _activateAudioSession(generation);
+      var focusGranted = startPaused || await _activateAudioSession(generation);
       if (!_isCurrentPlayRequest(generation, media)) return;
+      if (!focusGranted && _dependencies.isIOS && !startPaused) {
+        // Complete a short focus retry while the native iOS track-transition
+        // background task is still active. A detached timer could be suspended
+        // before it ever reopened the next song.
+        for (final delay in const [
+          Duration(milliseconds: 350),
+          Duration(milliseconds: 850),
+        ]) {
+          if (_userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) {
+            break;
+          }
+          await Future<void>.delayed(delay);
+          if (!_isCurrentPlayRequest(generation, media)) return;
+          if (_userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) {
+            break;
+          }
+          focusGranted = await _activateAudioSession(generation);
+          if (!_isCurrentPlayRequest(generation, media)) return;
+          if (focusGranted) break;
+        }
+      }
       if (!focusGranted) {
         _sourceReady = false;
         _pendingRestorePosition = effectiveStartPosition;
         await _player.pause();
         if (_isCurrentPlayRequest(generation, media)) {
           _broadcastState(playerState: PlaybackDeckState.paused);
-          if (_dependencies.isIOS && !startPaused && !_interruptionActive &&
-              !_userPaused) {
-            _scheduleIosFocusRecovery(generation, media, effectiveStartPosition);
-          }
         }
         return;
       }

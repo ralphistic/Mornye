@@ -1147,7 +1147,10 @@ void main() {
         if (call.method == 'supported') return true;
         return null;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(lifecycle, null));
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(lifecycle, null);
+        messenger.setMessageHandler(lifecycle.name, null);
+      });
 
       void nativeEvent(String method, [Object? arguments]) {
         messenger.handlePlatformMessage(
@@ -1174,7 +1177,8 @@ void main() {
       // On iOS 27 the recommendation may arrive without a legacy "end".
       nativeEvent('resumeRecommendation', true);
       releasePause.complete();
-      await until(() => deck.state == PlaybackDeckState.playing &&
+      await until(() => deck.resumes == 2 &&
+          deck.state == PlaybackDeckState.playing &&
           player.playbackState.value.playing);
       expect(deck.resumes, 2);
       expect(player.mediaItem.value?.id, songs.first.id);
@@ -1198,7 +1202,8 @@ void main() {
       // iOS may report the end before the serialized native pause finishes.
       session.interruptions.add(AudioInterruptionEvent(false, AudioInterruptionType.pause));
       releasePause.complete();
-      await until(() => deck.state == PlaybackDeckState.playing &&
+      await until(() => deck.resumes == 2 &&
+          deck.state == PlaybackDeckState.playing &&
           player.playbackState.value.playing);
       expect(deck.resumes, 2);
       expect(player.mediaItem.value?.id, songs.first.id);

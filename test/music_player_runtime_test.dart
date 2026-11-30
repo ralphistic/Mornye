@@ -207,6 +207,28 @@ class _CastDeck extends _Deck {
   }
 }
 
+class _DelayedInterruptionDeck extends _CastDeck {
+  _DelayedInterruptionDeck(this.pauseStarted, this.releasePause);
+  final Completer<void> pauseStarted;
+  final Completer<void> releasePause;
+  int resumes = 0;
+
+  @override
+  Future<void> pause() async {
+    if (!pauseStarted.isCompleted) {
+      pauseStarted.complete();
+      await releasePause.future;
+    }
+    await super.pause();
+  }
+
+  @override
+  Future<void> resume() async {
+    resumes++;
+    await super.resume();
+  }
+}
+
 class _TransitionDeck extends _CastDeck {
   Completer<void>? nextSourceGate;
   final nextSourceStarted = Completer<void>();
@@ -1116,6 +1138,53 @@ void main() {
       expect(player.playbackState.value.processingState, AudioProcessingState.ready);
       expect(methods.last.arguments, {'token': 17});
       expect(states.every((state) => state.playing), isTrue);
+    });
+
+    test('interruption end while native pause is pending resumes exactly once', () async {
+      final session = _Session();
+      final pauseStarted = Completer<void>();
+      final releasePause = Completer<void>();
+      final deck = _DelayedInterruptionDeck(pauseStarted, releasePause);
+      final player = await _runtime(
+        isIOS: true, session: session, createDeck: (_) => deck,
+        settings: const AppSettings(pauseOnMute: false, gaplessPlayback: false,
+          autoplay: false, autoMix: false),
+      ).initialize();
+      await player.setQueueAndPlay(songs);
+      expect(player.playbackState.value.playing, isTrue);
+
+      session.interruptions.add(AudioInterruptionEvent(true, AudioInterruptionType.pause));
+      await pauseStarted.future.timeout(const Duration(seconds: 3));
+      // iOS may report the end before the serialized native pause finishes.
+      session.interruptions.add(AudioInterruptionEvent(false, AudioInterruptionType.pause));
+      releasePause.complete();
+      await until(() => deck.state == PlaybackDeckState.playing &&
+          player.playbackState.value.playing);
+      expect(deck.resumes, 2);
+      expect(player.mediaItem.value?.id, songs.first.id);
+    });
+
+    test('explicit Pause while interruption pause is pending suppresses resume', () async {
+      final session = _Session();
+      final pauseStarted = Completer<void>();
+      final releasePause = Completer<void>();
+      final deck = _DelayedInterruptionDeck(pauseStarted, releasePause);
+      final player = await _runtime(
+        isIOS: true, session: session, createDeck: (_) => deck,
+        settings: const AppSettings(pauseOnMute: false, gaplessPlayback: false,
+          autoplay: false, autoMix: false),
+      ).initialize();
+      await player.setQueueAndPlay(songs);
+      session.interruptions.add(AudioInterruptionEvent(true, AudioInterruptionType.pause));
+      await pauseStarted.future.timeout(const Duration(seconds: 3));
+      session.interruptions.add(AudioInterruptionEvent(false, AudioInterruptionType.pause));
+      final manualPause = player.pause();
+      releasePause.complete();
+      await manualPause;
+      await _settle();
+      expect(player.playbackState.value.playing, isFalse);
+      expect(deck.resumes, 1);
+      expect(player.mediaItem.value?.id, songs.first.id);
     });
 
     test('real audio interruption and explicit pause never advance the queue', () async {

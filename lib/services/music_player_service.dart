@@ -943,10 +943,9 @@ class MusicPlayerHandler extends BaseAudioHandler
               return;
             }
 
-            final revision = ++_focusInterruptionRevision;
-            // A duplicate begin must not turn the already-paused engine into
-            // a new user pause or discard the first resume intent.
+            // A duplicate begin must not discard the existing resume intent.
             if (_interruptionActive) return;
+            final revision = ++_focusInterruptionRevision;
             _interruptionActive = true;
             _pausedByInterruption =
                 !_userPaused &&
@@ -969,8 +968,9 @@ class MusicPlayerHandler extends BaseAudioHandler
                 event.type == AudioInterruptionType.pause &&
                 !_playbackAutomation.blocksPlayback) {
               unawaited(_resumeAfterInterruption(revision));
-            } else if (_dependencies.isIOS ||
-                event.type != AudioInterruptionType.unknown) {
+            } else {
+              // iOS unknown interruptions often represent another app taking
+              // audio focus permanently; do not resume until the user asks.
               _pausedByInterruption = false;
             }
           }

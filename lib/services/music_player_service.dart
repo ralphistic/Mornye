@@ -222,6 +222,9 @@ class MusicPlayerHandler extends BaseAudioHandler
   int _deniedFocusRetries = 0;
   String? _iosFocusRecoverySource;
   int _iosFocusRecoveryAttempts = 0;
+  String? _iosStallRecoverySource;
+  int _iosStallRecoveries = 0;
+  int _iosProgressCheckRevision = 0;
   bool _userPaused = false;
   // Position saved with the restored session; applied on the first play().
   Duration? _pendingRestorePosition;
@@ -2662,6 +2665,7 @@ class MusicPlayerHandler extends BaseAudioHandler
       _lastPeriodicPersistAt = DateTime.now();
       unawaited(_persistSession(position: effectiveStartPosition));
       unawaited(_refreshIosControlsAfterTransition());
+      _watchIosPlaybackProgress(generation, media);
       // Some files do not emit onDurationChanged reliably (stuck at 0:00);
       // poll the engine for the real duration as a fallback.
       unawaited(_ensureDurationKnown(media, generation));
@@ -2918,6 +2922,52 @@ class MusicPlayerHandler extends BaseAudioHandler
     }
   }
 
+  /// AVPlayer may accept Play while its clock stays stalled following an
+  /// inter-app audio-session interruption. Check only the current local song
+  /// and make one bounded recovery; never override a Pause or interruption.
+  void _watchIosPlaybackProgress(int generation, PlayableMedia media) {
+    if (!_dependencies.isIOS || media.isNetwork || _disposed) return;
+    if (_iosStallRecoverySource != media.source) {
+      _iosStallRecoverySource = media.source;
+      _iosStallRecoveries = 0;
+    }
+    final revision = ++_iosProgressCheckRevision;
+    final deck = _player;
+    bool current() =>
+        revision == _iosProgressCheckRevision &&
+        identical(deck, _player) &&
+        _isCurrentPlayRequest(generation, media) &&
+        _sourceReady &&
+        !_userPaused &&
+        !_interruptionActive &&
+        playbackState.value.playing &&
+        !_playbackAutomation.blocksPlayback;
+    unawaited(() async {
+      if (!current()) return;
+      final beginning = await deck.getCurrentPosition();
+      if (beginning == null || !current()) return;
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      if (!current()) return;
+      final position = await deck.getCurrentPosition();
+      if (position == null || !current() ||
+          position > beginning + const Duration(milliseconds: 100)) return;
+      if (_iosStallRecoveries >= 1) return;
+      _iosStallRecoveries++;
+      _log.w('iOS playback clock stalled after a Play command; recovering');
+      if (!await _activateAudioSession(generation) || !current()) return;
+      await deck.resume();
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (!current()) return;
+      final resumedPosition = await deck.getCurrentPosition();
+      if (resumedPosition == null || !current() ||
+          resumedPosition > position + const Duration(milliseconds: 100)) return;
+      // Reopen from the last observed position, at most once per song.
+      await _playIndex(_index, recordHistory: false, startPosition: position);
+    }().catchError((Object error) {
+      _log.w('iOS playback clock recovery failed: $error');
+    }));
+  }
+
   Future<void> _refreshIosControlsAfterTransition() async {
     if (!_dependencies.isIOS || _disposed || _userPaused || _interruptionActive ||
         !playbackState.value.playing || mediaItem.value == null) {
@@ -3064,6 +3114,9 @@ class MusicPlayerHandler extends BaseAudioHandler
       }
       _heldPaused = false;
       _broadcastState(playerState: PlaybackDeckState.playing);
+      if (_index >= 0 && _index < _media.length) {
+        _watchIosPlaybackProgress(generation, _media[_index]);
+      }
       if (afterInterruption && _dependencies.isAndroid) {
         unawaited(_reloadIfStalled(generation));
       }

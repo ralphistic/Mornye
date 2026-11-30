@@ -1167,7 +1167,9 @@ class MusicPlayerHandler extends BaseAudioHandler
     }
     final generation = _playRequestGeneration;
     if (_disposed || _interruptionActive || _userPaused ||
-        revision != _focusInterruptionRevision) return;
+        revision != _focusInterruptionRevision) {
+      return;
+    }
     if (_dependencies.isAndroid && await _dependencies.callActive()) {
       if (!_disposed && generation == _playRequestGeneration) {
         _playWhenCallEnds(generation);

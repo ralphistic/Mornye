@@ -2627,8 +2627,6 @@ class MusicPlayerHandler extends BaseAudioHandler
       }
       if (!_isCurrentPlayRequest(generation, media)) return;
       _sourceReady = true;
-      _iosFocusRecoveryAttempts = 0;
-      _iosFocusRecoverySource = null;
       _heldPaused = startPaused;
       if (media.source.startsWith('network://')) {
         unawaited(_loadNetworkMetadata(media, generation));

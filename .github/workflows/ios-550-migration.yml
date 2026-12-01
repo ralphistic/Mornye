@@ -28,6 +28,9 @@ jobs:
       - name: ICC and core artwork regression
         run: |
           cargo test --locked -p mornye-core cover:: -- --nocapture
+      - name: Library cover regressions
+        run: |
+          cargo test --locked -p mornye-extensions backend::cover::tests:: -- --nocapture
       - name: Native memory pressure cache regression
         run: |
           cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture
@@ -53,3 +56,6 @@ jobs:
       - name: Verify SQLite session storage
         run: |
           flutter test --reporter expanded --timeout 90s test/playback_session_storage_test.dart test/playback_session_writer_test.dart
+      - name: Verify upstream resolver with display colour conversion wiring
+        run: |
+          flutter test --reporter expanded --timeout 90s test/downloaded_embedded_cover_resolver_test.dart

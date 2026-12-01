@@ -75,7 +75,8 @@ class DownloadedEmbeddedCoverResolver {
   static const String _persistentCacheDirectoryName = 'embedded_cover_previews';
   // v1 SAF previews could contain the Library's 800px thumbnail instead of
   // original embedded artwork. Re-extract even when the audio has not changed.
-  static const String _persistentCacheVersion = 'v2';
+  // iOS display previews from older versions may lack colour conversion.
+  static String get _persistentCacheVersion => Platform.isIOS ? 'v5' : 'v2';
   static const int _maxPersistentCacheEntries = 384;
   static const int _maxPersistentCacheBytes = 160 << 20;
   static const int _persistentCacheSweepTargetBytes = 128 << 20;
@@ -673,6 +674,7 @@ class DownloadedEmbeddedCoverResolver {
       final result = await PlatformBridge.extractCoverToFile(
         cleanPath,
         outputPath,
+        displayPreview: true,
       );
 
       if (!_isCurrentExtraction(job)) {

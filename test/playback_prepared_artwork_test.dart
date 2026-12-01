@@ -97,7 +97,7 @@ void main() {
         expect(changed, isNotNull);
         expect(changed, isNot(old));
         expect(calls, hasLength(31));
-        final decoded = PlaybackArtworkCache.imageForPath(changed!, 64)!;
+        final decoded = PlaybackArtworkCache.imageForPath(changed, 64)!;
         try {
           final bytes = (await decoded.toByteData(format: ui.ImageByteFormat.rawRgba))!;
           expect(bytes.buffer.asUint8List(bytes.offsetInBytes, 4), [120, 135, 77, 255]);
@@ -112,7 +112,7 @@ void main() {
         try {
           PlaybackArtworkCache.clearDecoded();
           expect(PlaybackArtworkCache.readyPath(source.path, width: 64), isNull);
-          expect(PlaybackArtworkCache.hasImage(changed!, 64), isFalse);
+          expect(PlaybackArtworkCache.hasImage(changed, 64), isFalse);
           expect(PlaybackArtworkCache.readyFilePath(source.path), changed);
           final pixels = (await retained.toByteData(format: ui.ImageByteFormat.rawRgba))!;
           expect(pixels.buffer.asUint8List(pixels.offsetInBytes, 4), [120, 135, 77, 255]);

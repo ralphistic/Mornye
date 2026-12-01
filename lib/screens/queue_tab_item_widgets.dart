@@ -782,7 +782,7 @@ extension _QueueTabItemWidgets on _QueueTabState {
     final badgeInset = size == null ? 4.0 : 0.0;
 
     // Scanned SAF tracks also recover artwork after a transient provider error.
-    if (isDownloaded || item.filePath.startsWith('content://')) {
+    if (isDownloaded || item.filePath.startsWith('content://') || DownloadedEmbeddedCoverResolver.isLocalFlac(item.filePath)) {
       return OfflineAvailabilityCover(
         item: item,
         inset: badgeInset,
@@ -818,6 +818,8 @@ extension _QueueTabItemWidgets on _QueueTabState {
   ]) {
     final cacheSize = size != null ? (size * 2).toInt() : 200;
     final iconSize = size != null ? size * 0.4 : 32.0;
+    final isFlac = DownloadedEmbeddedCoverResolver.isLocalFlac(item.filePath);
+    final useSongThumbnail = Platform.isIOS && size != null && SongListArtworkCache.supports(item.filePath);
 
     Widget buildPlaceholder({
       bool isLocal = false,
@@ -865,7 +867,7 @@ extension _QueueTabItemWidgets on _QueueTabState {
     Widget fadeInFileImage(Widget child, int? frame, bool wasSync) {
       if (wasSync) return child;
       final Widget backdrop;
-      if (isDownloaded && item.coverUrl != null) {
+      if (!isFlac && isDownloaded && item.coverUrl != null) {
         backdrop = CachedCoverImage(
           imageUrl: item.coverUrl!,
           width: size,
@@ -890,10 +892,10 @@ extension _QueueTabItemWidgets on _QueueTabState {
       return SizedBox(width: size, height: size, child: animated);
     }
 
-    if (isDownloaded) {
-      final embeddedCoverPath = _resolveDownloadedEmbeddedCoverPath(
-        item.filePath,
-      );
+    if (isDownloaded || isFlac) {
+      final embeddedCoverPath = useSongThumbnail
+          ? SongListArtworkCache.resolve(item.filePath, onChanged: _embeddedCoverChangedCallback(item.filePath))
+          : _resolveDownloadedEmbeddedCoverPath(item.filePath);
       if (embeddedCoverPath != null) {
         return ClipRRect(
           borderRadius: BorderRadius.circular(8),
@@ -903,10 +905,10 @@ extension _QueueTabItemWidgets on _QueueTabState {
             height: size,
             fit: BoxFit.cover,
             cacheWidth: cacheSize,
-            gaplessPlayback: true,
+            gaplessPlayback: !isFlac,
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
                 fadeInFileImage(child, frame, wasSynchronouslyLoaded),
-            errorBuilder: (context, error, stackTrace) => item.coverUrl != null
+            errorBuilder: (context, error, stackTrace) => !isFlac && item.coverUrl != null
                 ? CachedCoverImage(
                     imageUrl: item.coverUrl!,
                     width: size,
@@ -919,6 +921,10 @@ extension _QueueTabItemWidgets on _QueueTabState {
           ),
         );
       }
+    }
+
+    if (isFlac && !(useSongThumbnail ? SongListArtworkCache.hasNoEmbeddedCover(item.filePath) : DownloadedEmbeddedCoverResolver.hasNoEmbeddedCover(item.filePath))) {
+      return buildPlaceholder(isLocal: !isDownloaded, recoverDocument: false);
     }
 
     if (item.coverUrl != null) {

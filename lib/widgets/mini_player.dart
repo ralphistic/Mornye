@@ -309,6 +309,9 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
                   dimension: coverSize,
                   child: PlayerArtwork(
                     artUri: mediaItem.artUri?.toString(),
+                    embeddedArtworkPending: mediaItem.extras?['embeddedArtworkPending'] == true,
+                    pendingPreviewUri: mediaItem.extras?['embeddedArtworkPreview'] as String?,
+                    holdPendingArtwork: true,
                     colorScheme: colorScheme,
                     cacheWidth: PlayerArtwork.miniCacheWidth,
                     iconSize: 22,
@@ -872,6 +875,9 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
                                 Opacity(opacity: landing ? 0 : 1, child: cover),
                             child: PlayerArtwork(
                               artUri: mediaItem.artUri?.toString(),
+                              embeddedArtworkPending: mediaItem.extras?['embeddedArtworkPending'] == true,
+                              pendingPreviewUri: mediaItem.extras?['embeddedArtworkPreview'] as String?,
+                              holdPendingArtwork: true,
                               colorScheme: colorScheme,
                               cacheWidth: PlayerArtwork.miniCacheWidth,
                               iconSize: 22,

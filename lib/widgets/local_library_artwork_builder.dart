@@ -97,7 +97,7 @@ class _LocalLibraryArtworkBuilderState
         ? null
         : coverFilePath(candidate) ?? candidate;
     final path = _coverPath;
-    if (path == null || _isRecentlyVerified(path)) return;
+    if (path == null || _isRecentlyVerified(path) || isHttpCoverUrl(path)) return;
     var available = false;
     try {
       final stat = await File(path).stat();
@@ -119,12 +119,9 @@ class _LocalLibraryArtworkBuilderState
 
   @override
   Widget build(BuildContext context) {
-    final cover =
-        _coverPath ??
-        DownloadedEmbeddedCoverResolver.resolve(
-          widget.filePath,
-          onChanged: _onCoverChanged,
-        );
+    final cover = DownloadedEmbeddedCoverResolver.isLocalFlac(widget.filePath)
+        ? DownloadedEmbeddedCoverResolver.resolveDisplayCover(widget.filePath, fallback: _coverPath, onChanged: _onCoverChanged)
+        : _coverPath ?? DownloadedEmbeddedCoverResolver.resolve(widget.filePath, onChanged: _onCoverChanged);
     return widget.builder(context, cover);
   }
 }

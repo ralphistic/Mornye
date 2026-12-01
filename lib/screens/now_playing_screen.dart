@@ -671,6 +671,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             child: key == _compactArtworkKey
                 ? PlayerArtwork(
                     artUri: mediaItem.artUri?.toString(),
+                    embeddedArtworkPending: mediaItem.extras?['embeddedArtworkPending'] == true,
+                    pendingPreviewUri: mediaItem.extras?['embeddedArtworkPreview'] as String?,
+                    holdPendingArtwork: true,
                     colorScheme: colorScheme,
                     cacheWidth: PlayerArtwork.transitionCacheWidth(context),
                   )

@@ -606,6 +606,14 @@ class MusicPlayerHandler extends BaseAudioHandler
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_dependencies.isIOS) {
       final backgrounded = state != AppLifecycleState.resumed;
+      // Inactive can still be visible (e.g. Control Center). Once the app
+      // is hidden or paused, release the decoded playback neighbourhood
+      // before suspension, keeping verified files for native Now Playing.
+      // This also invalidates in-flight foreground image decodes.
+      if (state == AppLifecycleState.hidden ||
+          state == AppLifecycleState.paused) {
+        PlaybackArtworkCache.clearDecoded();
+      }
       if (backgrounded != _iosArtworkBackgrounded) {
         _iosArtworkBackgrounded = backgrounded;
         if (!backgrounded) PlaybackArtworkCache.clearDecoded();

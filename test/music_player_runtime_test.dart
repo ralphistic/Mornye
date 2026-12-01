@@ -1075,9 +1075,13 @@ void main() {
         for (final track in tracks)
           track.id: Uri.file(PlaybackArtworkCache.readyPath(track.source)!),
       };
+      player.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      // Inactive is not necessarily off-screen; keep the prepared pixels.
+      expect(PlaybackArtworkCache.readyPath(tracks[1].source), isNotNull);
+      player.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      expect(PlaybackArtworkCache.readyPath(tracks[1].source), isNull);
       player.didChangeAppLifecycleState(AppLifecycleState.paused);
-      PlaybackArtworkCache.clearDecoded();
-      // No renderer-owned image exists, but the system has the verified file.
+      // The lifecycle itself drops the cache; no manual test-only clear.
       expect(PlaybackArtworkCache.readyPath(tracks[1].source), isNull);
       expect(PlaybackArtworkCache.readyFilePath(tracks[1].source), isNotNull);
       deck.complete();
@@ -1096,6 +1100,17 @@ void main() {
       expect(PlaybackArtworkCache.readyFilePath(tracks[2].source), isNotNull);
       expect(player.playbackState.value.playing, isTrue);
       expect(calls, hasLength(tracks.length));
+
+      player.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await until(() => tracks.every((track) =>
+        PlaybackArtworkCache.readyPath(track.source) != null));
+      expect(player.mediaItem.value!.artUri, expected[tracks[2].id]);
+      expect(player.playbackState.value.playing, isTrue);
+      expect(calls, hasLength(tracks.length));
+      // Also handle a direct pause even if no hidden event is delivered.
+      player.didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(PlaybackArtworkCache.readyPath(tracks[2].source), isNull);
+      expect(PlaybackArtworkCache.readyFilePath(tracks[2].source), isNotNull);
     }, skip: Platform.isWindows);
 
     test('completion keeps controls active through next-source preparation', () async {

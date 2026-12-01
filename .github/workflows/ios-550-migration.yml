@@ -17,7 +17,7 @@ jobs:
       run:
         working-directory: rust_backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Activate pinned Rust toolchain
         run: rustup show
       - name: Install native build prerequisites
@@ -26,6 +26,8 @@ jobs:
         with:
           workspaces: rust_backend
       - name: ICC and core artwork regression
-        run: cargo test --locked -p mornye-core cover:: -- --nocapture
+        run: |
+          cargo test --locked -p mornye-core cover:: -- --nocapture
       - name: Native memory pressure cache regression
-        run: cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture
+        run: |
+          cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture

@@ -1,4 +1,5 @@
 import AuthenticationServices
+import AVFAudio
 import Flutter
 import ImageIO
 import UIKit
@@ -51,6 +52,8 @@ import UniformTypeIdentifiers
     private var playbackNotification: PlaybackNotificationBridge?
     private var linkNowPlaying: LinkNowPlayingBridge?
     private var audioRouteInfo: AudioRouteInfoBridge?
+    private var audioLifecycleChannel: FlutterMethodChannel?
+    private var audioLifecycleObservers: [NSObjectProtocol] = []
     private var spatialAudio: SpatialAudioBridge?
     private var musicHaptics: MusicHapticsBridge?
     private var audioOutput: AudioOutputBridge?
@@ -133,7 +136,58 @@ import UniformTypeIdentifiers
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
+    /// iOS 27's session lifecycle replaces legacy interruption end signals,
+    /// which can never arrive when another app takes over audio.
+    private func configureAudioLifecycle(_ messenger: FlutterBinaryMessenger) {
+        let channel = FlutterMethodChannel(
+            name: "com.zarz.mornye/audio_lifecycle", binaryMessenger: messenger
+        )
+        audioLifecycleChannel = channel
+        channel.setMethodCallHandler { call, result in
+            guard call.method == "supported" else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            if #available(iOS 27.0, *) {
+                result(true)
+            } else {
+                result(false)
+            }
+        }
+
+        if #available(iOS 27.0, *) {
+            guard audioLifecycleObservers.isEmpty else { return }
+            let session = AVAudioSession.sharedInstance()
+            let center = NotificationCenter.default
+            audioLifecycleObservers.append(center.addObserver(
+                forName: AVAudioSession.didBecomeInactiveNotification,
+                object: session, queue: .main
+            ) { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.deactivationContextKey]
+                        as? AVAudioSession.DeactivationContext,
+                      context.source == .system else { return }
+                self?.audioLifecycleChannel?.invokeMethod("systemInterruption", arguments: nil)
+            })
+            audioLifecycleObservers.append(center.addObserver(
+                forName: AVAudioSession.resumptionRecommendationNotification,
+                object: session, queue: .main
+            ) { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.resumptionContextKey]
+                        as? AVAudioSession.ResumptionContext else { return }
+                switch context.recommendation {
+                case .shouldResume:
+                    self?.audioLifecycleChannel?.invokeMethod("resumeRecommendation", arguments: true)
+                case .shouldNotResume:
+                    self?.audioLifecycleChannel?.invokeMethod("resumeRecommendation", arguments: false)
+                @unknown default:
+                    break
+                }
+            })
+        }
+    }
+
     private func configureFlutterEngine(_ messenger: FlutterBinaryMessenger, registry: FlutterPluginRegistry) {
+        configureAudioLifecycle(messenger)
         let audioChannel = FlutterMethodChannel(name: "com.zarz.mornye/open_audio", binaryMessenger: messenger)
         audioOpenChannel = audioChannel
         audioChannel.setMethodCallHandler { [weak self] call, result in

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart'
     show ValueListenable, ValueNotifier, compute, visibleForTesting;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart'
     show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:mornye/services/playback_notification.dart';
@@ -195,6 +196,10 @@ class MusicPlayerHandler extends BaseAudioHandler
   final _playerSubscriptions =
       <PlaybackDeck, List<StreamSubscription<dynamic>>>{};
   AudioSession? _audioSession;
+  static const _iosLifecycleChannel =
+      MethodChannel('com.zarz.mornye/audio_lifecycle');
+  bool _iosLifecycleSupported = false;
+  int? _iosDeferredPlayGeneration;
   late final PlaybackAutomation _playbackAutomation;
   StreamSubscription<double>? _automationVolumeSubscription;
   StreamSubscription<Set<AudioDevice>>? _automationDevicesSubscription;
@@ -214,6 +219,10 @@ class MusicPlayerHandler extends BaseAudioHandler
   int _playRequestGeneration = 0;
   int _queueGeneration = 0;
   int _playbackInstance = 0;
+  Future<void>? _iosSessionFlush;
+  bool _iosSessionFlushRequested = false;
+  Future<void> _modeWriteTail = Future<void>.value();
+  ({bool shuffle, String repeatMode})? _savedPlaybackModes;
   final _metadataChanges = <String, Object>{};
   String? _activeResolvedPath;
   bool _disposed = false;
@@ -278,10 +287,18 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   bool _pausedByInterruption = false;
   bool _interruptionActive = false;
+  // An interruption can end while the serialized native pause is still pending.
+  // Only resume after that pause has completed and the session is available.
+  Future<void>? _focusLossPause;
+  int _focusInterruptionRevision = 0;
   int _usbFocusCheck = 0;
   int _usbNoisyCheck = 0;
   int _callWait = 0;
   int _deniedFocusRetries = 0;
+  String? _iosStallRecoverySource;
+  int _iosStallRecoveries = 0;
+  int _iosProgressCheckRevision = 0;
+  Future<void>? _iosProgressCheck;
   bool _userPaused = false;
   // Position saved with the restored session; applied on the first play().
   Duration? _pendingRestorePosition;
@@ -645,6 +662,7 @@ class MusicPlayerHandler extends BaseAudioHandler
       unawaited(_runtime.personalization.flush());
       unawaited(_runtime.taste.flush());
       unawaited(_runtime.ranker.flush());
+      if (_dependencies.isIOS) unawaited(_flushIosSessionBeforeSuspension());
     }
     if (state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive ||
@@ -827,6 +845,13 @@ class MusicPlayerHandler extends BaseAudioHandler
                   state == PlaybackDeckState.disposed)) {
             return;
           }
+          if (state == PlaybackDeckState.completed && _dependencies.isIOS && _currentKind.isSong &&
+              !_shouldIgnoreComplete && _hasFollowingTrack) {
+            // The deck completed, not the media session. Keep transport
+            // active while the following source is prepared.
+            _broadcastState(playerState: PlaybackDeckState.playing, loading: true);
+            return;
+          }
           if (state == PlaybackDeckState.completed && _shouldIgnoreComplete) {
             if (_userPaused || _interruptionActive) {
               _broadcastState(playerState: PlaybackDeckState.paused);
@@ -983,65 +1008,95 @@ class MusicPlayerHandler extends BaseAudioHandler
     await player.dispose();
   }
 
-  /// Configures the OS audio session and reacts to interruptions (e.g. another
-  /// app like PowerAmp taking audio focus, or headphones unplugged) so playback
-  /// pauses and the UI/notification reflect the real state instead of staying
-  /// stuck on "playing".
+  /// Only a system-driven interruption may create an automatic resume intent.
+  /// A duplicate begin must not erase an earlier playing state.
+  void _beginSystemAudioInterruption({required bool permanent}) {
+    if (_cast.active || _disposed || _interruptionActive) return;
+    final revision = ++_focusInterruptionRevision;
+    if (_holdsUsbDac) {
+      unawaited(_keepPlayingOnUsbDac(permanent: permanent));
+      return;
+    }
+    _interruptionActive = true;
+    _pausedByInterruption = !_userPaused &&
+        (_player.state == PlaybackDeckState.playing ||
+         playbackState.value.playing);
+    if (!_pausedByInterruption) return;
+    final pause = _pauseForFocusLoss(reason: 'audio interruption');
+    _focusLossPause = pause;
+    unawaited(pause.then((_) {
+      if (permanent && revision == _focusInterruptionRevision) {
+        return _resumeAfterCall();
+      }
+    }));
+  }
+
+  void _finishSystemAudioInterruption({required bool shouldResume}) {
+    if (_disposed || _cast.active) return;
+    final revision = ++_focusInterruptionRevision;
+    _interruptionActive = false;
+    final deferred = _dependencies.isIOS &&
+        _iosDeferredPlayGeneration == _playRequestGeneration &&
+        !_userPaused && !_playbackAutomation.blocksPlayback;
+    _iosDeferredPlayGeneration = null;
+    if (shouldResume && _pausedByInterruption &&
+        !_userPaused && !_playbackAutomation.blocksPlayback) {
+      unawaited(_resumeAfterInterruption(revision));
+    } else {
+      _pausedByInterruption = false;
+      if (shouldResume && deferred) {
+        unawaited(play());
+      }
+    }
+  }
+
+  /// Configure the shared session and observe OS interruptions. On iOS 27+
+  /// the session's recommendation is authoritative: a legacy "end" might
+  /// never arrive after another app has interrupted audio.
   Future<void> _configureAudioSession() async {
-    // audio_session models mobile audio focus; desktop has no equivalent.
     if (isDesktopPlatform) return;
     try {
+      if (_dependencies.isIOS) {
+        _iosLifecycleChannel.setMethodCallHandler((call) async {
+          if (_disposed) return;
+          switch (call.method) {
+            case 'systemInterruption':
+              _beginSystemAudioInterruption(permanent: false);
+            case 'resumeRecommendation':
+              _finishSystemAudioInterruption(
+                shouldResume: call.arguments == true,
+              );
+          }
+        });
+      }
       final session = await _dependencies.audioSession();
       _audioSession = session;
       await session.configure(const AudioSessionConfiguration.music());
       if (_disposed) return;
       _refreshPlaybackAutomation();
 
-      _subscriptions.add(
-        session.interruptionEventStream.listen((event) {
-          if (_cast.active) return;
+      // Subscribe before querying native lifecycle support. Awaiting that
+      // platform roundtrip used to leave a startup window where the queue
+      // could play while no interruption listener was installed.
+      // The legacy stream remains attached but inert on iOS 27+.
+      _subscriptions.add(session.interruptionEventStream.listen((event) {
+          if (_cast.active || _iosLifecycleSupported) return;
           _log.d(
             'Audio interruption ${event.begin ? 'began' : 'ended'} '
             'type=${event.type} player=${_player.state} '
             'playing=${playbackState.value.playing}',
           );
+          if (event.type == AudioInterruptionType.duck) return;
           if (event.begin) {
-            if (event.type == AudioInterruptionType.duck) {
-              return;
-            }
-            // Some calls in other apps take focus for good and never give it
-            // back, so only their end can resume the music.
-            final permanent = event.type == AudioInterruptionType.unknown;
-            if (_holdsUsbDac) {
-              unawaited(_keepPlayingOnUsbDac(permanent: permanent));
-              return;
-            }
-
-            _interruptionActive = true;
-            _pausedByInterruption =
-                _player.state == PlaybackDeckState.playing ||
-                playbackState.value.playing;
-            unawaited(
-              _pauseForFocusLoss(reason: 'audio interruption').then((_) {
-                if (permanent) return _resumeAfterCall();
-              }),
+            _beginSystemAudioInterruption(
+              permanent: event.type == AudioInterruptionType.unknown,
             );
           } else {
-            if (event.type == AudioInterruptionType.duck) {
-              return;
-            }
-
-            _interruptionActive = false;
-            if (_pausedByInterruption &&
-                event.type == AudioInterruptionType.pause &&
-                !_playbackAutomation.blocksPlayback) {
-              unawaited(_resumeAfterInterruption());
-            } else {
-              _pausedByInterruption = false;
-            }
+            _finishSystemAudioInterruption(
+              shouldResume: event.type == AudioInterruptionType.pause,
+            );
           }
-        }),
-      );
+        }));
 
       _subscriptions.add(
         session.becomingNoisyEventStream.listen((_) {
@@ -1061,12 +1116,24 @@ class MusicPlayerHandler extends BaseAudioHandler
             unawaited(_noisyWhileUsbOpens(wasPlaying: wasPlaying));
             return;
           }
+          ++_focusInterruptionRevision;
           _pausedByInterruption = false;
           unawaited(
             _pauseForFocusLoss(reason: 'becoming noisy', noisy: wasPlaying),
           );
         }),
       );
+
+      if (_dependencies.isIOS) {
+        try {
+          _iosLifecycleSupported =
+              await _iosLifecycleChannel.invokeMethod<bool>('supported') ??
+              false;
+        } catch (_) {
+          // Older iOS versions and mocked sessions use the legacy stream.
+          _iosLifecycleSupported = false;
+        }
+      }
     } catch (e) {
       _log.w('Failed to configure audio session: $e');
     }
@@ -1149,6 +1216,10 @@ class MusicPlayerHandler extends BaseAudioHandler
     }
   }
 
+  bool get _hasFollowingTrack =>
+      !_sleepAtEndOfSong && _index >= 0 && _media.isNotEmpty &&
+      (_index + 1 < _media.length || _repeatMode != AudioServiceRepeatMode.none);
+
   bool get _shouldIgnoreComplete =>
       _switchingGeneration != 0 ||
       _failures.checking ||
@@ -1224,16 +1295,28 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   /// Focus can come back while the phone is still leaving call mode, and a
   /// player resumed into that switch can stall, so it waits for the end.
-  Future<void> _resumeAfterInterruption() async {
+  Future<void> _resumeAfterInterruption(int revision) async {
+    final pause = _focusLossPause;
+    if (pause != null) {
+      await pause;
+    }
     final generation = _playRequestGeneration;
+    if (_disposed || _interruptionActive || _userPaused ||
+        revision != _focusInterruptionRevision) {
+      return;
+    }
     if (_dependencies.isAndroid && await _dependencies.callActive()) {
       if (!_disposed && generation == _playRequestGeneration) {
         _playWhenCallEnds(generation);
       }
       return;
     }
-    if (_disposed || generation != _playRequestGeneration) return;
-    if (!_pausedByInterruption) return;
+    if (_disposed || generation != _playRequestGeneration ||
+        _interruptionActive || _userPaused ||
+        revision != _focusInterruptionRevision ||
+        !_pausedByInterruption) {
+      return;
+    }
     await play();
   }
 
@@ -1270,7 +1353,7 @@ class MusicPlayerHandler extends BaseAudioHandler
     // Only a route-loss pause of playing music may resume on reconnect.
     if (noisy) _playbackAutomation.noisyPause();
     try {
-      await _pausePlayback();
+      await _pausePlayback(interruption: !noisy);
     } catch (e) {
       _log.w('Failed to pause after audio focus loss: $e');
       if (!_disposed) _broadcastState(playerState: PlaybackDeckState.paused);
@@ -1366,6 +1449,11 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   Future<bool> _activateAudioSession(int generation) async {
     if (_cast.active) return true;
+    if (generation != _playRequestGeneration || _disposed) return false;
+    // Keep focus denial/recovery testable on hosts without iOS audio hardware.
+    if (_dependencies.requestAudioFocus case final request?) {
+      return request();
+    }
     if (isDesktopPlatform) return true;
     try {
       // Android 15+ rejects background focus requests without an active
@@ -2029,7 +2117,10 @@ class MusicPlayerHandler extends BaseAudioHandler
   Future<void> _persistSession({Duration? position}) {
     if (_restoringSession) return Future<void>.value();
     if (_media.isEmpty || _index < 0 || _index >= _media.length) {
-      return _sessionWriter.clear();
+      // Startup interruption/pause may run before the persisted queue is
+      // loaded. A save without a live item must never erase that queue.
+      // Explicit stop and source deletion own session clearing.
+      return Future<void>.value();
     }
     return _sessionWriter.persist(
       queue: _sessionQueue,
@@ -2047,7 +2138,7 @@ class MusicPlayerHandler extends BaseAudioHandler
     // During restore/source preparation the engine may report a stale zero (or
     // the previous source). The broadcast position already represents the
     // intended start point for the current queue item.
-    if (!_sourceReady) return playbackState.value.position;
+    if (!_sourceReady) return _pendingRestorePosition ?? playbackState.value.position;
     try {
       final position = await _player.getCurrentPosition();
       if (position != null) return position;
@@ -2055,12 +2146,96 @@ class MusicPlayerHandler extends BaseAudioHandler
     return playbackState.value.position;
   }
 
+  /// Hold a short native background assertion while committing the session.
+  /// Start the save immediately, not after the native acknowledgement.
+  Future<void> _flushIosSessionBeforeSuspension() {
+    _iosSessionFlushRequested = true;
+    return _iosSessionFlush ??= _runIosSessionFlush().whenComplete(() {
+      _iosSessionFlush = null;
+      if (_iosSessionFlushRequested && !_disposed) {
+        unawaited(_flushIosSessionBeforeSuspension());
+      }
+    });
+  }
+
+  Future<void> _runIosSessionFlush() async {
+    const kind = 'playback-session';
+    final lease = () async {
+      try {
+        return await PlatformBridge.startBackgroundWork(
+          kind, title: 'Saving playback',
+        ).timeout(const Duration(seconds: 2));
+      } catch (_) {
+        return false;
+      }
+    }();
+    try {
+      do {
+        _iosSessionFlushRequested = false;
+        await persistCurrentSession();
+        await _sessionWriter.flush();
+        await _modeWriteTail;
+      } while (_iosSessionFlushRequested && !_disposed);
+    } catch (error) {
+      _log.w('Could not flush iOS playback session: $error');
+    } finally {
+      if (await lease) {
+        try {
+          await PlatformBridge.stopBackgroundWork(kind);
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// User preferences survive even an empty playback queue.
+  Future<void> restorePlaybackModes() async {
+    if (!_dependencies.isIOS || _index >= 0) return;
+    try {
+      final modes = await _dependencies.sessionDatabase.getPlaybackModes();
+      if (_disposed || _index >= 0 || modes == null) return;
+      _savedPlaybackModes = modes;
+      _shuffle = modes.shuffle;
+      _repeatMode = AudioServiceRepeatMode.values.firstWhere(
+        (mode) => mode.name == modes.repeatMode,
+        orElse: () => AudioServiceRepeatMode.none,
+      );
+      _broadcastState();
+    } catch (error) {
+      _log.w('Could not read playback modes: $error');
+    }
+  }
+
+  Future<void> _persistPlaybackModes() {
+    if (!_dependencies.isIOS) return Future<void>.value();
+    final modes = (shuffle: _shuffle, repeatMode: _repeatMode.name);
+    _savedPlaybackModes = modes;
+    return _modeWriteTail = _modeWriteTail.then((_) async {
+      try {
+        await _dependencies.sessionDatabase.savePlaybackModes(
+          shuffle: modes.shuffle, repeatMode: modes.repeatMode,
+        );
+      } catch (error) {
+        _log.w('Could not save playback modes: $error');
+      }
+    });
+  }
+
   /// Flushes the live engine position and every older queued session write.
   /// Called when the app leaves the foreground so a normal restart resumes at
   /// the latest audible point rather than the beginning of the track.
   Future<void> persistCurrentSession() async {
-    if (_media.isEmpty || _index < 0 || _index >= _media.length) return;
+    if (_disposed || _media.isEmpty || _index < 0 || _index >= _media.length ||
+        _switchingGeneration != 0) {
+      return;
+    }
+    final generation = _playRequestGeneration;
+    final revision = _sessionQueueRevision;
+    final index = _index;
     final position = await _currentPositionForPersist();
+    if (_disposed || generation != _playRequestGeneration ||
+        revision != _sessionQueueRevision || index != _index) {
+      return;
+    }
     _lastPeriodicPersistAt = DateTime.now();
     _saveProgress(_current, position);
     await _persistSession(position: position);
@@ -2084,8 +2259,14 @@ class MusicPlayerHandler extends BaseAudioHandler
     if (items.any(
       (item) => item.coverReference != null || CoverStore.fetches(item.source),
     )) {
-      await _dependencies.coverStore.warmUp();
-      if (_disposed) return;
+      if (_dependencies.isIOS) {
+        unawaited(_dependencies.coverStore.warmUp().catchError((Object error) {
+          _log.w('Could not warm restored covers: $error');
+        }));
+      } else {
+        await _dependencies.coverStore.warmUp();
+        if (_disposed) return;
+      }
     }
     // A station comes back live; an episode or audiobook file where its own
     // progress stands, which the first play reads again.
@@ -2118,7 +2299,34 @@ class MusicPlayerHandler extends BaseAudioHandler
         _originalQueueOrder = order.map((i) => _queueItems[i]).toList();
       }
       _repeatMode = repeatMode;
-      _pendingRestorePosition = position > Duration.zero ? position : null;
+      // Apply the saved global modes to the restored order synchronously.
+      // Never turn the shuffle flag off while leaving a shuffled queue.
+      final modes = _savedPlaybackModes;
+      var modesChanged = false;
+      if (_dependencies.isIOS && modes != null && !replaceStoppedQueue) {
+        if (modes.shuffle != _shuffle) {
+          _shuffle = modes.shuffle;
+          if (_shuffle) {
+            _shuffleQueue();
+          } else {
+            final original = _originalQueueOrder;
+            if (original != null) _applyQueueOrder(List.of(original));
+            _originalQueueOrder = null;
+          }
+          modesChanged = true;
+        }
+        final savedRepeat = AudioServiceRepeatMode.values.firstWhere(
+          (mode) => mode.name == modes.repeatMode,
+          orElse: () => AudioServiceRepeatMode.none,
+        );
+        if (savedRepeat != _repeatMode) {
+          _repeatMode = savedRepeat;
+          modesChanged = true;
+        }
+      }
+      queueNeedsRewrite = queueNeedsRewrite || modesChanged;
+      _pendingRestorePosition = position;
+      _userPaused = true;
       _sourceReady = false;
       _lastPeriodicPersistAt = null;
       _sessionWriter.queueRestored(needsRewrite: queueNeedsRewrite);
@@ -2132,12 +2340,16 @@ class MusicPlayerHandler extends BaseAudioHandler
         );
       }
       _broadcastState(playerState: PlaybackDeckState.paused);
+      _broadcastPosition(position, force: true);
     } finally {
       _restoringSession = false;
     }
+    // Capture the modes before yielding to other user transport commands.
+    final modesSaved = _persistPlaybackModes();
     if (queueNeedsRewrite) {
       await _persistSession(position: position);
     }
+    if (_dependencies.isIOS) await modesSaved;
     _autoplay.updateMode();
   }
 
@@ -2310,7 +2522,10 @@ class MusicPlayerHandler extends BaseAudioHandler
     _index = initialIndex.clamp(0, items.length - 1);
     // An explicit mode accompanies a queue already in play order, as when
     // playback moves between devices. Adopt it without shuffling a second time.
-    if (shuffle != null) _shuffle = shuffle;
+    if (shuffle != null) {
+      _shuffle = shuffle;
+      if (_dependencies.isIOS) unawaited(_persistPlaybackModes());
+    }
     if (_shuffle && shuffle == null) _shuffleQueue();
     _markSessionQueueChanged();
     _playHistory.clear();
@@ -2762,7 +2977,10 @@ class MusicPlayerHandler extends BaseAudioHandler
     _becameCurrent(media);
     _lastBroadcastPosition = Duration.zero;
     _lastPositionBroadcastAt = null;
+    _pendingRestorePosition = effectiveStartPosition;
     _broadcastPosition(effectiveStartPosition, force: true);
+    // Preserve the new selection even if source preparation or focus fails.
+    unawaited(_persistSession(position: effectiveStartPosition));
     // Claim the playing state up front (while the app is still in the
     // foreground window) so audio_service can start its foreground service
     // before the async source resolve below.
@@ -2904,12 +3122,40 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (!_isCurrentPlayRequest(generation, media)) return;
       await _player.configureOutput();
       if (!_isCurrentPlayRequest(generation, media)) return;
-      final focusGranted =
-          startPaused || await _activateAudioSession(generation);
+      var focusGranted = startPaused || await _activateAudioSession(generation);
       if (!_isCurrentPlayRequest(generation, media)) return;
+      if (!focusGranted && _dependencies.isIOS && !startPaused) {
+        // Complete a short focus retry while the native iOS track-transition
+        // background task is still active. A detached timer could be suspended
+        // before it ever reopened the next song.
+        for (final delay in const [
+          Duration(milliseconds: 350),
+          Duration(milliseconds: 850),
+        ]) {
+          if (_userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) {
+            break;
+          }
+          await Future<void>.delayed(delay);
+          if (!_isCurrentPlayRequest(generation, media)) return;
+          if (_userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) {
+            break;
+          }
+          focusGranted = await _activateAudioSession(generation);
+          if (!_isCurrentPlayRequest(generation, media)) return;
+          if (focusGranted) break;
+        }
+      }
       if (!focusGranted) {
         _sourceReady = false;
         _pendingRestorePosition = effectiveStartPosition;
+        if (_dependencies.isIOS && !_userPaused &&
+            !_playbackAutomation.blocksPlayback) {
+          // A recommendation may arrive long after a failed background
+          // handoff. Resume only the still-current source, never after Pause.
+          _iosDeferredPlayGeneration = generation;
+        }
         await _player.pause();
         if (_isCurrentPlayRequest(generation, media)) {
           _broadcastState(playerState: PlaybackDeckState.paused);
@@ -3006,6 +3252,8 @@ class MusicPlayerHandler extends BaseAudioHandler
       unawaited(_persistSession(position: effectiveStartPosition));
       // What a station already announced shows at once.
       _liveInfoChanged();
+      unawaited(_refreshIosControlsAfterTransition());
+      _watchIosPlaybackProgress(generation, media);
       // Some files do not emit onDurationChanged reliably (stuck at 0:00);
       // poll the engine for the real duration as a fallback.
       unawaited(_ensureDurationKnown(media, generation));
@@ -3259,19 +3507,128 @@ class MusicPlayerHandler extends BaseAudioHandler
     }
   }
 
+  // Capture the native task's generation before the asynchronous handoff.
+  // An old acknowledgement cannot close a newer completion's task.
+  static const _transitionChannel = MethodChannel('xyz.luan/audioplayers.global');
+
+  Future<int?> _transitionTicket() async {
+    if (!_dependencies.isIOS) return null;
+    try {
+      return await _transitionChannel.invokeMethod<int>(
+        'musicTransitionTicket', <String, Object?>{},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _finishTransition(Future<int?> ticket, {Future<void>? after}) async {
+    if (_dependencies.isIOS && after != null) {
+      try {
+        // Allow the clock to establish actual playback while native holds
+        // a finite background-task ticket. Never outlive its 8s deadline.
+        await after.timeout(const Duration(seconds: 4));
+      } catch (_) {
+        // The native ticket still has its independent deadline.
+      }
+    }
+    final token = await ticket;
+    if (token == null) return;
+    try {
+      await _transitionChannel.invokeMethod<void>('finishMusicTransition', {'token': token});
+    } catch (_) {
+      // Native expiry and the short deadline independently release the task.
+    }
+  }
+
+  /// AVPlayer may accept Play while its clock stays stalled following an
+  /// inter-app audio-session interruption. Check only the current local song
+  /// and make one bounded recovery; never override a Pause or interruption.
+  void _watchIosPlaybackProgress(int generation, PlayableMedia media) {
+    if (!_dependencies.isIOS || !media.kind.isSong || media.isNetwork || isCueVirtualPath(media.source) || _disposed) return;
+    if (_iosStallRecoverySource != media.source) {
+      _iosStallRecoverySource = media.source;
+      _iosStallRecoveries = 0;
+    }
+    final revision = ++_iosProgressCheckRevision;
+    final deck = _player;
+    bool current() =>
+        revision == _iosProgressCheckRevision &&
+        identical(deck, _player) &&
+        _isCurrentPlayRequest(generation, media) &&
+        _sourceReady &&
+        !_userPaused &&
+        !_interruptionActive &&
+        playbackState.value.playing &&
+        !_playbackAutomation.blocksPlayback;
+    final check = () async {
+      if (!current()) return;
+      final beginning = await deck.getCurrentPosition();
+      if (beginning == null || !current()) return;
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      if (!current()) return;
+      final position = await deck.getCurrentPosition();
+      if (position == null || !current() ||
+          position > beginning + const Duration(milliseconds: 100)) {
+        return;
+      }
+      if (_iosStallRecoveries >= 1) return;
+      _iosStallRecoveries++;
+      _log.w('iOS playback clock stalled after a Play command; recovering');
+      if (!await _activateAudioSession(generation) || !current()) return;
+      await deck.resume();
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (!current()) return;
+      final resumedPosition = await deck.getCurrentPosition();
+      if (resumedPosition == null || !current() ||
+          resumedPosition > position + const Duration(milliseconds: 100)) {
+        return;
+      }
+      // Reopen from the last observed position, at most once per song.
+      await _playIndex(_index, recordHistory: false, startPosition: position);
+    }().catchError((Object error) {
+      _log.w('iOS playback clock recovery failed: $error');
+    });
+    _iosProgressCheck = check;
+    unawaited(check);
+  }
+
+  Future<void> _refreshIosControlsAfterTransition({
+    bool reassertAudioSession = false,
+  }) async {
+    if (!_dependencies.isIOS || _disposed || _userPaused || _interruptionActive ||
+        !playbackState.value.playing || mediaItem.value == null) {
+      return;
+    }
+    try {
+      if (reassertAudioSession) {
+        // Unlike ordinary track starts, a native gapless handoff bypasses
+        // _activateAudioSession. Restore session ownership only in that path.
+        await restoreIosNowPlaying();
+      } else {
+        await AudioService.refreshNowPlayingInfo();
+      }
+    } catch (error) {
+      _log.w('Could not publish iOS controls after transition: $error');
+    }
+  }
+
   Future<void> _handlePlayerComplete() async {
     if (_completing) return;
+    final ticket = _transitionTicket();
     if (_shouldIgnoreComplete) {
       // A natively chained next song must not keep playing unseen.
       unawaited(_gapless.cancel());
       if (_userPaused || _interruptionActive) {
         _broadcastState(playerState: PlaybackDeckState.paused);
       }
+      unawaited(_finishTransition(ticket));
       return;
     }
 
     // A station never ends: its connection dropped.
     if (_currentKind.isLive) {
+      unawaited(_finishTransition(ticket));
       if (!_reconnectLive()) {
         _reportPlaybackError(
           _player,
@@ -3284,14 +3641,19 @@ class MusicPlayerHandler extends BaseAudioHandler
 
     _completing = true;
     try {
+      final generation = _playRequestGeneration;
       _runtime.personalization.finish();
       // An episode or audiobook file heard to its end counts as finished.
       _saveProgress(_current, Duration.zero, finished: true);
       if (await _gapless.handoff()) return;
       await _progressWrite;
+      if (_disposed || generation != _playRequestGeneration || _shouldIgnoreComplete) {
+        return;
+      }
       await _onComplete();
     } finally {
       _completing = false;
+      unawaited(_finishTransition(ticket, after: _iosProgressCheck));
     }
   }
 
@@ -3300,8 +3662,15 @@ class MusicPlayerHandler extends BaseAudioHandler
     _playbackAutomation.manualPlaybackRequested();
     final activeOperation = _activePlayOperation;
     if (activeOperation != null) {
+      // An in-flight Play can finish with the next track prepared but paused
+      // (for example when another iOS app temporarily owns audio focus).
+      // Do not silently discard a second explicit Play in that case.
       await activeOperation;
-      return;
+      if (_disposed || _userPaused ||
+          (_sourceReady && _player.state == PlaybackDeckState.playing)) {
+        return;
+      }
+      return play();
     }
 
     final operation = _playInternal();
@@ -3366,9 +3735,37 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (_dependencies.isAndroid) {
         _broadcastState(playerState: PlaybackDeckState.playing, loading: true);
       }
-      final focusGranted = await _activateAudioSession(generation);
+      var focusGranted = await _activateAudioSession(generation);
       if (generation != _playRequestGeneration || _disposed) return;
+      if (!focusGranted && _dependencies.isIOS) {
+        // An interrupted AVAudioSession can remain unavailable briefly
+        // after the other app releases it. Keep the explicit Play operation
+        // alive for bounded retries instead of dropping the user's tap.
+        for (final delay in const [
+          Duration(milliseconds: 250),
+          Duration(milliseconds: 600),
+          Duration(milliseconds: 1100),
+        ]) {
+          if (_disposed || generation != _playRequestGeneration ||
+              _userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) {
+            return;
+          }
+          await Future<void>.delayed(delay);
+          if (_disposed || generation != _playRequestGeneration ||
+              _userPaused || _interruptionActive ||
+              _playbackAutomation.blocksPlayback) {
+            return;
+          }
+          focusGranted = await _activateAudioSession(generation);
+          if (focusGranted) break;
+        }
+      }
       if (!focusGranted) {
+        if (_dependencies.isIOS && !_userPaused &&
+            !_playbackAutomation.blocksPlayback) {
+          _iosDeferredPlayGeneration = generation;
+        }
         await _player.pause();
         if (generation == _playRequestGeneration && !_disposed) {
           _broadcastState(playerState: PlaybackDeckState.paused);
@@ -3403,6 +3800,9 @@ class MusicPlayerHandler extends BaseAudioHandler
       }
       _heldPaused = false;
       _broadcastState(playerState: PlaybackDeckState.playing);
+      if (_index >= 0 && _index < _media.length) {
+        _watchIosPlaybackProgress(generation, _media[_index]);
+      }
       if (afterInterruption && _dependencies.isAndroid) {
         unawaited(_reloadIfStalled(generation));
       }
@@ -3449,12 +3849,14 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   @override
   Future<void> pause() async {
+    _iosDeferredPlayGeneration = null;
+    _focusInterruptionRevision++;
     _playbackAutomation.cancelPendingActions();
     _pausedByInterruption = false;
     await _pausePlayback();
   }
 
-  Future<void> _pausePlayback() async {
+  Future<void> _pausePlayback({bool interruption = false}) async {
     _runtime.personalization.updatePlayback(
       source: mediaItem.value?.extras?['source'] as String?,
       playing: false,
@@ -3467,7 +3869,7 @@ class MusicPlayerHandler extends BaseAudioHandler
       _log.i('Song load cancelled by a pause: ${mediaItem.value?.title}');
     }
     _switchingGeneration = 0;
-    _userPaused = true;
+    _userPaused = !interruption;
     if (_currentKind.isLive) _livePausedAt = _positionClock.elapsed;
     await _player.cancelPreparation();
     await _cancelTransitions();
@@ -3475,8 +3877,10 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (generation != _playRequestGeneration || _disposed) return;
       await _player.pause();
       if (generation != _playRequestGeneration || _disposed) return;
-      _broadcastState(playerState: PlaybackDeckState.paused);
       final position = await _currentPositionForPersist();
+      if (generation != _playRequestGeneration || _disposed) return;
+      _broadcastState(playerState: PlaybackDeckState.paused);
+      _broadcastPosition(position, force: true);
       _saveProgress(_current, position);
       await _persistSession(position: position);
     });
@@ -3549,6 +3953,18 @@ class MusicPlayerHandler extends BaseAudioHandler
       if (generation != _playRequestGeneration || _disposed) return;
       _broadcastPosition(position, force: true);
       _saveProgress(_current, position, chose: true);
+      // iOS may suspend or terminate a paused app immediately after a seek.
+      // Save that exact position before returning, but never hold the active
+      // transport behind storage I/O (including gapless and AutoMix ticks).
+      // Other platforms retain their existing periodic/paused saves.
+      if (_dependencies.isIOS) {
+        final save = _persistSession(position: position);
+        if (playbackState.value.playing) {
+          unawaited(save);
+        } else {
+          await save;
+        }
+      }
     });
   }
 
@@ -3573,9 +3989,16 @@ class MusicPlayerHandler extends BaseAudioHandler
     _markSessionQueueChanged();
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
     _broadcastState();
+    final modesSaved = _persistPlaybackModes();
     if (_media.isNotEmpty && _index >= 0) {
-      unawaited(_persistSession(position: playbackState.value.position));
+      final saved = _persistSession(position: playbackState.value.position);
+      if (_dependencies.isIOS) {
+        await saved;
+      } else {
+        unawaited(saved);
+      }
     }
+    if (_dependencies.isIOS) await modesSaved;
   }
 
   @override
@@ -3587,9 +4010,16 @@ class MusicPlayerHandler extends BaseAudioHandler
         : repeatMode;
     _autoplay.updateMode();
     _broadcastState();
+    final modesSaved = _persistPlaybackModes();
     if (_media.isNotEmpty && _index >= 0) {
-      unawaited(_persistSession(position: playbackState.value.position));
+      final saved = _persistSession(position: playbackState.value.position);
+      if (_dependencies.isIOS) {
+        await saved;
+      } else {
+        unawaited(saved);
+      }
     }
+    if (_dependencies.isIOS) await modesSaved;
   }
 
   /// The system stops without arguments, as when the playback notification

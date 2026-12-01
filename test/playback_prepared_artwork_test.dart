@@ -106,6 +106,21 @@ void main() {
         }
         expect(await PlaybackArtworkCache.prepare(source.path, width: 64), changed);
         expect(calls, hasLength(31), reason: 'unchanged verified preview is reused');
+        // Memory pressure must release decoded pixels without invalidating
+        // native Now Playing artwork or existing widget-owned image handles.
+        final retained = PlaybackArtworkCache.imageForPath(changed!, 64)!;
+        try {
+          PlaybackArtworkCache.clearDecoded();
+          expect(PlaybackArtworkCache.readyPath(source.path, width: 64), isNull);
+          expect(PlaybackArtworkCache.hasImage(changed!, 64), isFalse);
+          expect(PlaybackArtworkCache.readyFilePath(source.path), changed);
+          final pixels = (await retained.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+          expect(pixels.buffer.asUint8List(pixels.offsetInBytes, 4), [120, 135, 77, 255]);
+          expect(await PlaybackArtworkCache.prepare(source.path, width: 64), changed);
+          expect(calls, hasLength(31), reason: 'memory release preserves verified file');
+        } finally {
+          retained.dispose();
+        }
         await DownloadedEmbeddedCoverResolver.clearPersistentCache(
           preserveVerifiedFlacPreviews: true,
         );

@@ -729,7 +729,7 @@ class DownloadedEmbeddedCoverResolver {
       // Local native FLAC artwork can be verified without decoding the image:
       // hash the file's metadata, not its timestamp or the audio frames.
       // Unreadable or nonstandard files keep the conservative extraction path.
-      final isFlac = isLocalFlac(cleanPath);
+      final isFlac = isLocalFlac(cleanPath) && !isContentUri(cleanPath);
       final fingerprint = isFlac
           ? await _nativeFlacMetadataFingerprint(cleanPath)
           : null;

@@ -37,6 +37,32 @@ void main() {
     return source.path;
   }
 
+  Future<void> writeNativeFlacFixture(String path, List<int> picture) async {
+    List<int> be32(int value) => [
+      (value >> 24) & 0xff,
+      (value >> 16) & 0xff,
+      (value >> 8) & 0xff,
+      value & 0xff,
+    ];
+    final block = [
+      ...be32(3),
+      ...be32(10),
+      ...ascii.encode('image/jpeg'),
+      ...be32(0),
+      ...List<int>.filled(16, 0),
+      ...be32(picture.length),
+      ...picture,
+    ];
+    await File(path).writeAsBytes([
+      ...ascii.encode('fLaC'),
+      0, 0, 0, 34,
+      ...List<int>.filled(34, 0),
+      0x86, ...be32(block.length).skip(1),
+      ...block,
+      0xff, 0xf8,
+    ]);
+  }
+
   tearDown(() async {
     await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting(
       preservePersistentFiles: false,
@@ -91,6 +117,11 @@ void main() {
       var extractions = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             if (call.method == 'getSafFileModTimes') {
               return jsonEncode({source: 1234});
             }
@@ -138,6 +169,11 @@ void main() {
       var extractions = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             expect(call.method, 'extractCoverToFile');
             extractions++;
             if (extractions == 1) {
@@ -291,6 +327,11 @@ void main() {
       final changed = Completer<void>();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             expect(call.method, 'extractCoverToFile');
             extractionCalls++;
             final arguments = call.arguments as Map<Object?, Object?>;
@@ -326,6 +367,11 @@ void main() {
     var callbacks = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+            expect(request['operation'], 'hash_file');
+            return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+          }
           expect(call.method, 'extractCoverToFile');
           extractionCalls++;
           final arguments = call.arguments as Map<Object?, Object?>;
@@ -378,6 +424,11 @@ void main() {
 
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             expect(call.method, 'extractCoverToFile');
             calls++;
             active++;
@@ -436,6 +487,11 @@ void main() {
       var extractions = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             final args = call.arguments as Map;
             if (call.method == 'getSafFileModTimes') {
               final uris = (jsonDecode(args['uris'] as String) as List)
@@ -495,6 +551,11 @@ void main() {
       var modTimeCalls = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             if (call.method == 'getSafFileModTimes') {
               modTimeCalls++;
               return jsonEncode({path: modTime});
@@ -545,6 +606,11 @@ void main() {
       var extractions = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             if (call.method == 'getSafFileModTimes') {
               if (++modTimeCalls == 2) {
                 entered.complete();
@@ -597,6 +663,11 @@ void main() {
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+            expect(request['operation'], 'hash_file');
+            return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+          }
           expect(call.method, 'extractCoverToFile');
           final arguments = call.arguments as Map<Object?, Object?>;
           final audioPath = arguments['audio_path']! as String;
@@ -651,6 +722,11 @@ void main() {
     var extractionCalls = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+            expect(request['operation'], 'hash_file');
+            return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+          }
           expect(call.method, 'extractCoverToFile');
           extractionCalls++;
           if (extractionCalls == 1) {
@@ -694,9 +770,15 @@ void main() {
     'persistent preview survives memory reset and revalidates source changes',
     () async {
       final sourcePath = await createAudioFixture('persistent-restart');
+      await writeNativeFlacFixture(sourcePath, [1, 20, 21]);
       var extractionCalls = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             expect(call.method, 'extractCoverToFile');
             extractionCalls++;
             final arguments = call.arguments as Map<Object?, Object?>;
@@ -723,7 +805,7 @@ void main() {
       expect(reused, first);
       expect(extractionCalls, 1);
 
-      await File(sourcePath).writeAsBytes(const [9, 8, 7, 6, 5]);
+      await writeNativeFlacFixture(sourcePath, [2, 20, 21]);
       await File(
         sourcePath,
       ).setLastModified(DateTime.now().add(const Duration(seconds: 2)));
@@ -740,11 +822,108 @@ void main() {
     },
   );
 
+  test(
+    'native FLAC reuses verified previews on restart and same-content rescan',
+    () async {
+      final source = await createAudioFixture('verified-flac');
+      var picture = <int>[11, 22, 33];
+      await writeNativeFlacFixture(source, picture);
+      final timestamp = await File(source).lastModified();
+      final originalLength = await File(source).length();
+      var extractions = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
+            expect(call.method, 'extractCoverToFile');
+            extractions++;
+            await File(
+              (call.arguments as Map)['output_path'] as String,
+            ).writeAsBytes(picture);
+            return jsonEncode({'success': true});
+          });
+
+      final first = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
+        source,
+      ))!;
+      expect(extractions, 1);
+      expect(await File(first).readAsBytes(), picture);
+
+      await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
+      expect(
+        await DownloadedEmbeddedCoverResolver.resolveOrExtract(source),
+        first,
+      );
+      expect(extractions, 1, reason: 'unchanged FLAC must not be re-extracted');
+
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+        preserveVerifiedFlacPreviews: true,
+      );
+      expect(
+        await DownloadedEmbeddedCoverResolver.resolveOrExtract(source),
+        first,
+      );
+      expect(extractions, 1, reason: 'unchanged FLAC survives full rescan');
+
+      // Same length AND preserved modification time cannot fool the key.
+      picture = <int>[44, 55, 66];
+      await writeNativeFlacFixture(source, picture);
+      await File(source).setLastModified(timestamp);
+      expect(await File(source).length(), originalLength);
+      expect(await File(source).lastModified(), timestamp);
+
+      await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
+      final changed = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
+        source,
+      ))!;
+      expect(extractions, 2);
+      expect(changed, isNot(first));
+      expect(await File(changed).readAsBytes(), picture);
+      expect(await File(first).exists(), isFalse);
+
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+        preserveVerifiedFlacPreviews: true,
+      );
+      expect(
+        await DownloadedEmbeddedCoverResolver.resolveOrExtract(source),
+        changed,
+      );
+      expect(extractions, 2);
+
+      // A same-timestamp edit followed by a full scan must also refresh.
+      picture = <int>[77, 88, 99];
+      await writeNativeFlacFixture(source, picture);
+      await File(source).setLastModified(timestamp);
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+        preserveVerifiedFlacPreviews: true,
+      );
+      final rescanned = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
+        source,
+      ))!;
+      expect(rescanned, isNot(changed));
+      expect(await File(rescanned).readAsBytes(), picture);
+      expect(extractions, 3);
+
+      // Manual Clear Cache must still remove the content-verified entries.
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache();
+      expect(await persistentCacheDirectory.list().toList(), isEmpty);
+      await DownloadedEmbeddedCoverResolver.resolveOrExtract(source);
+      expect(extractions, 4);
+    },
+  );
+
   test('legacy NUL-prefixed JPEG previews are re-extracted', () async {
     final sourcePath = await createAudioFixture('legacy-padded-cover');
     var extractions = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+            expect(request['operation'], 'hash_file');
+            return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+          }
           expect(call.method, 'extractCoverToFile');
           extractions++;
           await File(
@@ -770,6 +949,11 @@ void main() {
     var extractions = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+            expect(request['operation'], 'hash_file');
+            return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+          }
           if (call.method == 'getSafFileModTimes') {
             return jsonEncode({source: 1234});
           }
@@ -784,7 +968,7 @@ void main() {
       source,
     ))!;
     await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
-    final legacy = preview.replaceFirst('v2_', 'v1_');
+    final legacy = preview.replaceFirst('v4_', 'v2_');
     expect(legacy, isNot(preview));
     await File(preview).rename(legacy);
     await File('$preview.source').rename('$legacy.source');
@@ -804,6 +988,11 @@ void main() {
     final sourcePath = await createAudioFixture('persistent-invalidate');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+            expect(request['operation'], 'hash_file');
+            return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+          }
           final arguments = call.arguments as Map<Object?, Object?>;
           await File(
             arguments['output_path']! as String,
@@ -833,6 +1022,11 @@ void main() {
     ]);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+            expect(request['operation'], 'hash_file');
+            return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+          }
           final arguments = call.arguments as Map<Object?, Object?>;
           await File(
             arguments['output_path']! as String,
@@ -886,6 +1080,11 @@ void main() {
       });
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+              expect(request['operation'], 'hash_file');
+              return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+            }
             if (!started.isCompleted) started.complete();
             await release.future;
             final arguments = call.arguments as Map<Object?, Object?>;

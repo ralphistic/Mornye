@@ -335,6 +335,15 @@ extension _LocalLibraryScan on LocalLibraryNotifier {
           _log.i('Skipped $skippedDownloads files already in download history');
         }
         if (forceFullScan) {
+          // Keep official thumbnail rewriting. Refresh only the separate iOS
+          // embedded-preview caches, retaining content-verified disk images.
+          if (Platform.isIOS) {
+            await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+              preserveVerifiedFlacPreviews: true,
+            );
+            DownloadedEmbeddedCoverResolver.announcePreviewsCleared();
+          }
+          if (!ref.mounted) return;
           // A forced scan rewrites thumbnails under their existing paths.
           PaintingBinding.instance.imageCache
             ..clear()

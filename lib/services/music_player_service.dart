@@ -219,6 +219,9 @@ class MusicPlayerHandler extends BaseAudioHandler
   int _playRequestGeneration = 0;
   int _queueGeneration = 0;
   int _playbackInstance = 0;
+  int _artworkWarmRevision = 0;
+  int _artworkRequestRevision = 0;
+  bool _iosArtworkBackgrounded = false;
   Future<void>? _iosSessionFlush;
   bool _iosSessionFlushRequested = false;
   Future<void> _modeWriteTail = Future<void>.value();
@@ -528,18 +531,76 @@ class MusicPlayerHandler extends BaseAudioHandler
     })!;
   }
 
-  MediaItem _toMediaItem(PlayableMedia media, {String? resolvedSource}) {
+  bool _preparesPlaybackArtwork(PlayableMedia media) =>
+      _dependencies.isIOS && media.kind.isSong && PlaybackArtworkCache.supports(media.source);
+
+  MediaItem _toMediaItem(
+    PlayableMedia media, {
+    String? resolvedSource,
+    bool currentTrack = false,
+  }) {
+    final prepares = _preparesPlaybackArtwork(media);
+    final ready = !prepares
+        ? null
+        : _iosArtworkBackgrounded
+        ? PlaybackArtworkCache.readyFilePath(media.source)
+        : PlaybackArtworkCache.readyPath(media.source);
+    final thumbnail = currentTrack && prepares && ready == null &&
+            !_iosArtworkBackgrounded
+        ? SongListArtworkCache.verifiedThumbnailPath(media.source)
+        : null;
     final item = media.toMediaItem(
       resolvedSource: resolvedSource,
+      resolvedArtwork: ready == null ? null : Uri.file(ready).toString(),
       unknownTitle: _runtime.unknownTitle,
       unknownArtist: _runtime.unknownArtist,
       covers: _dependencies.coverStore,
       playbackInstance: _playbackInstance,
+      suppressArtwork: prepares && ready == null,
     );
-    // A station has no length, whatever its entry says.
-    return media.kind.isLive && item.duration != null
-        ? item.copyWith(duration: null)
+    if (media.kind.isLive && item.duration != null) return item.copyWith(duration: null);
+    return prepares
+        ? item.copyWith(extras: {
+            ...?item.extras,
+            'embeddedArtworkPending': ready == null,
+            if (thumbnail != null) 'embeddedArtworkPreview': Uri.file(thumbnail).toString(),
+          })
         : item;
+  }
+
+  /// Start work before transport publishes a new song. Warm nearest tracks
+  /// first in both directions; never await artwork in the audio start path.
+  void _warmPlaybackArtwork() {
+    if (!_dependencies.isIOS || _disposed || _index < 0 ||
+        _index >= _media.length) {
+      return;
+    }
+    final revision = ++_artworkWarmRevision;
+    final center = _index;
+    final paths = <String>{};
+    void add(int index) {
+      if (index >= 0 && index < _media.length) {
+        final media = _media[index];
+        if (_preparesPlaybackArtwork(media)) paths.add(media.source);
+      }
+    }
+    add(center);
+    final ahead = PlaybackArtworkCache.lookAhead;
+    for (var offset = 1; offset <= ahead; offset++) {
+      add(center + offset);
+      if (offset <= 3) add(center - offset);
+    }
+    unawaited(() async {
+      final ordered = paths.toList(growable: false);
+      for (var i = 0; i < ordered.length; i += 2) {
+        if (_disposed || revision != _artworkWarmRevision) return;
+        await Future.wait(ordered.skip(i).take(2).map(
+          (source) => _iosArtworkBackgrounded
+              ? PlaybackArtworkCache.prepareFile(source)
+              : PlaybackArtworkCache.prepare(source),
+        ));
+      }
+    }());
   }
 
   void _init() {
@@ -656,7 +717,25 @@ class MusicPlayerHandler extends BaseAudioHandler
   }
 
   @override
+  void didHaveMemoryPressure() {
+    _artworkWarmRevision++;
+    PlaybackArtworkCache.clearDecoded();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_dependencies.isIOS) {
+      final backgrounded = state != AppLifecycleState.resumed;
+      if (backgrounded != _iosArtworkBackgrounded) {
+        _iosArtworkBackgrounded = backgrounded;
+        if (!backgrounded) PlaybackArtworkCache.clearDecoded();
+        _warmPlaybackArtwork();
+        if (_index >= 0 && _index < _media.length &&
+            _preparesPlaybackArtwork(_media[_index])) {
+          unawaited(_recoverEmbeddedArtwork(_media[_index], _playRequestGeneration));
+        }
+      }
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       unawaited(_runtime.personalization.flush());
@@ -2008,7 +2087,10 @@ class MusicPlayerHandler extends BaseAudioHandler
 
   Future<void> _cleanupPendingResolvedPaths() => _sourceCache.releaseUnpinned();
 
-  void _markSessionQueueChanged() => _sessionWriter.queueChanged();
+  void _markSessionQueueChanged() {
+    _sessionWriter.queueChanged();
+    _warmPlaybackArtwork();
+  }
 
   PlaybackSessionQueue _sessionQueue() {
     final media = List.of(_media);
@@ -2331,7 +2413,8 @@ class MusicPlayerHandler extends BaseAudioHandler
       _lastPeriodicPersistAt = null;
       _sessionWriter.queueRestored(needsRewrite: queueNeedsRewrite);
       queue.add(List<MediaItem>.unmodifiable(_queueItems));
-      mediaItem.add(_toMediaItem(_media[_index]));
+      mediaItem.add(_toMediaItem(_media[_index], currentTrack: true));
+      _warmPlaybackArtwork();
       _covers.fetchFor(_media[_index]);
       _becameCurrent(_media[_index]);
       if (position > Duration.zero) {
@@ -2973,7 +3056,8 @@ class MusicPlayerHandler extends BaseAudioHandler
       _runtime.personalization.finish();
     }
     _playbackInstance++;
-    mediaItem.add(_toMediaItem(media));
+    mediaItem.add(_toMediaItem(media, currentTrack: true));
+    _warmPlaybackArtwork();
     _becameCurrent(media);
     _lastBroadcastPosition = Duration.zero;
     _lastPositionBroadcastAt = null;
@@ -3048,7 +3132,7 @@ class MusicPlayerHandler extends BaseAudioHandler
         if (recovered != null && recovered != media.source) {
           _relocateQueuedSource(media.source, recovered);
           media = _media[_index];
-          mediaItem.add(_toMediaItem(media));
+          mediaItem.add(_toMediaItem(media, currentTrack: true));
         }
       } catch (error) {
         _log.w('Could not resolve a moved download: $error');
@@ -3241,7 +3325,7 @@ class MusicPlayerHandler extends BaseAudioHandler
       // the same metadata twice on every Next. SAF needs this second event so
       // the UI can inspect its temporary local copy.
       if (usingLocalSafCopy) {
-        mediaItem.add(_toMediaItem(_media[_index], resolvedSource: resolved));
+        mediaItem.add(_toMediaItem(_media[_index], resolvedSource: resolved, currentTrack: true));
       }
       _broadcastPosition(effectiveStartPosition, force: true);
       // A source held paused is ready to play, whatever the deck reports.
@@ -3310,6 +3394,8 @@ class MusicPlayerHandler extends BaseAudioHandler
     PlayableMedia media,
     int generation,
   ) async {
+    if (!media.kind.isSong || isCueVirtualPath(media.source)) return;
+    final artworkRevision = ++_artworkRequestRevision;
     if (_runtime.arrivingFile(media.source) case final arriving?) {
       try {
         await arriving.done;
@@ -3318,16 +3404,39 @@ class MusicPlayerHandler extends BaseAudioHandler
       }
       if (!_isCurrentPlayRequest(generation, media)) return;
     }
+    final prepares = _preparesPlaybackArtwork(media);
     final artwork = await resolveEmbeddedArtworkUri(
       media.source,
       media.artUri,
-      extract: (source) =>
-          DownloadedEmbeddedCoverResolver.resolveOrExtract(source),
+      extract: (source) => prepares
+          ? (_iosArtworkBackgrounded
+              ? PlaybackArtworkCache.prepareFile(source)
+              : PlaybackArtworkCache.prepare(source))
+          : DownloadedEmbeddedCoverResolver.resolveOrExtract(
+              source,
+              requireFreshExtraction: true,
+            ),
     );
-    if (artwork == null || !_isCurrentPlayRequest(generation, media)) return;
+    if (artworkRevision != _artworkRequestRevision ||
+        !_isCurrentPlayRequest(generation, media)) {
+      return;
+    }
+    if (artwork == null && !prepares) return;
     final current = mediaItem.value;
-    if (current == null) return;
-    final updated = current.copyWith(artUri: Uri.parse(artwork));
+    if (current == null || current.extras?['source'] != media.source) return;
+    final uri = artwork == null ? null : Uri.parse(artwork);
+    if (current.artUri == uri &&
+        current.extras?['embeddedArtworkPending'] != true) {
+      return;
+    }
+    final updated = current.copyWith(
+      artUri: uri,
+      extras: {
+        ...?current.extras,
+        if (prepares) 'embeddedArtworkPending': false,
+        if (prepares) 'embeddedArtworkPreview': null,
+      },
+    );
     mediaItem.add(updated);
     _media[_index] = PlayableMedia.fromJson({
       ..._media[_index].toJson(),

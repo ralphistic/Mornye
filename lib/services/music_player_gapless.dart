@@ -393,10 +393,11 @@ class _MusicGapless {
     handler._playbackInstance++;
     handler.mediaItem.add(
       handler
-          ._toMediaItem(next, resolvedSource: _nextIsCopy ? path : null)
+          ._toMediaItem(next, resolvedSource: _nextIsCopy ? path : null, currentTrack: true)
           .copyWith(duration: _nextDuration),
     );
     handler._becameCurrent(next);
+    handler._warmPlaybackArtwork();
     handler._covers
       ..fetchFor(next)
       ..fetchAhead();

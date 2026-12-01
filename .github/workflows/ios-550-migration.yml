@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-550-migration-${{ github.ref }}
+  group: ios-550-migration-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   rust-regression:
@@ -59,3 +59,14 @@ jobs:
       - name: Verify upstream resolver with display colour conversion wiring
         run: |
           flutter test --reporter expanded --timeout 90s test/downloaded_embedded_cover_resolver_test.dart
+      - name: Analyze migrated playback and interruption paths
+        run: |
+          flutter analyze --no-pub lib/services/music_player_service.dart lib/services/music_player_runtime.dart lib/services/playback_session_restore.dart test/music_player_runtime_test.dart test/music_player_playback_failures_test.dart test/playback_session_restore_test.dart
+      - name: Verify playback session restore and audio continuity
+        run: |
+          flutter test --reporter expanded --timeout 90s test/playback_session_restore_test.dart test/music_player_runtime_test.dart --plain-name 'iOS playback continuity'
+          flutter test --reporter expanded --timeout 90s test/playback_session_restore_test.dart
+          flutter test --reporter expanded --timeout 90s test/music_player_playback_failures_test.dart
+      - name: Existing runtime and new media regression
+        run: |
+          flutter test --reporter expanded --timeout 90s test/music_player_runtime_test.dart test/music_player_gapless_test.dart test/music_player_prepared_start_test.dart test/music_player_automix_test.dart

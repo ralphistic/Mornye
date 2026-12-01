@@ -230,6 +230,10 @@ impl Backend {
             // Preserve them on ordinary backgrounding; drop them when iOS
             // reports memory pressure without cancelling active requests.
             self.share_cache.lock().expect("share cache lock").clear();
+            self.deezer.clear_memory_cache();
+            self.availability
+                .clear_cache()
+                .map_err(|error| error.to_string())?;
             self.manager
                 .environment()
                 .clear_isrc_cache()

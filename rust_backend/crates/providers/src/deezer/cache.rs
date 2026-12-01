@@ -102,6 +102,13 @@ pub(super) struct Flight {
 }
 
 impl DeezerClient {
+    /// Release disposable catalog data without invalidating returned values or
+    /// cancelling in-flight requests. Active requests may refill the cache.
+    pub fn clear_memory_cache(&self) {
+        let old = std::mem::take(&mut *self.cache.lock().unwrap());
+        drop(old);
+    }
+
     pub(super) fn cached(&self, bucket: Bucket, key: &str) -> Option<Value> {
         self.cache.lock().unwrap().get(bucket, key, Instant::now())
     }
@@ -237,6 +244,56 @@ mod tests {
     }
 
     #[test]
+    fn memory_pressure_releases_catalog_entries_and_preserves_owned_values() {
+        let network = mornye_network::NetworkService::new().unwrap();
+        let client = DeezerClient::new(&network);
+        let metadata = Arc::new(AlbumExtendedMetadata::default());
+        let weak = Arc::downgrade(&metadata);
+        client.store(
+            Bucket::Search,
+            "metadata".into(),
+            Value::Extended(metadata.clone()),
+        );
+        client.store(Bucket::Album, "album".into(), Value::AlbumId("1".into()));
+        client.store(
+            Bucket::Artist,
+            "artist".into(),
+            Value::AlbumId("2".into()),
+        );
+        client
+            .cache
+            .lock()
+            .unwrap()
+            .isrc
+            .insert("track".into(), "ISRC".into());
+        let Some(Value::Extended(retained)) = client.cached(Bucket::Search, "metadata") else {
+            panic!("missing cached metadata");
+        };
+        drop(metadata);
+
+        client.clear_memory_cache();
+        {
+            let cache = client.cache.lock().unwrap();
+            assert!(cache.search.is_empty());
+            assert!(cache.albums.is_empty());
+            assert!(cache.artists.is_empty());
+            assert!(cache.isrc.is_empty());
+        }
+        assert!(weak.upgrade().is_some());
+        drop(retained);
+        assert!(weak.upgrade().is_none());
+        client.store(
+            Bucket::Search,
+            "metadata".into(),
+            Value::AlbumId("fresh".into()),
+        );
+        assert_eq!(
+            id(client.coalesced("metadata", &|| Ok(()), || panic!("cache miss"))),
+            "fresh"
+        );
+    }
+
+    #[test]
     fn metadata_flights_coalesce_and_a_cancelled_waiter_does_not_cancel_the_leader() {
         let network = mornye_network::NetworkService::new().unwrap();
         let client = DeezerClient::new(&network);
@@ -255,6 +312,8 @@ mod tests {
                 })
             });
             until(|| started.load(Ordering::Acquire));
+            client.clear_memory_cache();
+            assert_eq!(client.flights.lock().unwrap().len(), 1);
             let cancelled = scope.spawn(|| {
                 client.coalesced(
                     "metadata",

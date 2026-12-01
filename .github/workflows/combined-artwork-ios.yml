@@ -1,7 +1,7 @@
 name: v5.4.5 combined artwork regression and iOS IPA
 on:
   push:
-    branches: [fix/v5.4.5-artwork-combined]
+    branches: [fix/v5.4.5-artwork-combined, fix/v5.4.5-memory-audit]
   workflow_dispatch:
 permissions:
   contents: read
@@ -84,6 +84,9 @@ jobs:
       - name: Native memory pressure cache regression
         run: |
           cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture
+          cargo test --locked -p mornye-providers deezer::cache::tests:: -- --nocapture
+          cargo test --locked -p mornye-providers resolver::availability::cache::tests:: -- --nocapture
+          cargo test --locked -p mornye-extensions backend::metadata::tests::isrc_http_cancellation_does_not_cancel_another_item -- --nocapture
       - name: Library scan regression
         run: |
           cargo test --locked -p mornye-extensions backend::library::scan::tests:: -- --nocapture

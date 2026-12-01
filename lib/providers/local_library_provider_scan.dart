@@ -338,10 +338,15 @@ extension _LocalLibraryScan on LocalLibraryNotifier {
           // Keep official thumbnail rewriting. Refresh only the separate iOS
           // embedded-preview caches, retaining content-verified disk images.
           if (Platform.isIOS) {
-            await DownloadedEmbeddedCoverResolver.clearPersistentCache(
-              preserveVerifiedFlacPreviews: true,
-            );
-            DownloadedEmbeddedCoverResolver.announcePreviewsCleared();
+            try {
+              await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+                preserveVerifiedFlacPreviews: true,
+              );
+              DownloadedEmbeddedCoverResolver.announcePreviewsCleared();
+            } catch (error) {
+              // A cache maintenance failure must not mark a successful scan failed.
+              _log.w('Could not refresh verified artwork previews: $error');
+            }
           }
           if (!ref.mounted) return;
           // A forced scan rewrites thumbnails under their existing paths.

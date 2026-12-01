@@ -115,6 +115,12 @@ class SongListArtworkCache {
       return result;
     } finally {
       if (identical(_pending[path], future)) _pending.remove(path);
+      // Row preparation is now on-demand under official 5.5.0 paging.
+      // Preserve the independent disk budget without waiting on a sweep.
+      if (!_suspended && epoch == _epoch && _writesSinceMaintenance > 0 &&
+          (_lastMaintenance == null || _writesSinceMaintenance >= 128)) {
+        unawaited(maintain());
+      }
     }
   }
 

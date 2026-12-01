@@ -34,6 +34,9 @@ jobs:
       - name: Native memory pressure cache regression
         run: |
           cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture
+      - name: Official native library scan regression
+        run: |
+          cargo test --locked -p mornye-extensions backend::library::scan::tests:: -- --nocapture
   dart-storage-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 25

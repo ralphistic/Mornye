@@ -1,4 +1,4 @@
-name: Mornye 5.5.0 migration Rust regression
+name: Mornye 5.5.0 migration regression
 on:
   push:
     branches:
@@ -31,3 +31,25 @@ jobs:
       - name: Native memory pressure cache regression
         run: |
           cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture
+  dart-storage-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version-file: .fvmrc
+          cache: true
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+      - name: Get dependencies and localization
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+      - name: Analyze migrated storage
+        run: |
+          flutter analyze --no-pub lib/services/app_state_database.dart lib/services/sqlite_long_text.dart lib/services/playback_session_writer.dart test/playback_session_storage_test.dart
+      - name: Verify SQLite session storage
+        run: |
+          flutter test --reporter expanded --timeout 90s test/playback_session_storage_test.dart test/playback_session_writer_test.dart

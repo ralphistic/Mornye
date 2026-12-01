@@ -34,3 +34,7 @@
 
 ## Stage 6: resolver regression correction
 - Run 46710394217 failed 12 resolver tests, while Rust and storage passed. Run 46709290925 passed in full. Source inspection found the native hash mock contract was missing on newly content-addressed FLAC paths; the old migration also incorrectly forced content-addressed re-extraction for SAF paths that cannot be locally fingerprinted. Restored official SAF timestamp reuse, preserve native hash worker, use valid native FLAC fixture for verified restart reuse, and add prior same-timestamp content-change regression. No test removed. Verify CI before acceptance.
+
+## Stage 7: verification and gated archive
+- Run 46717498246 passed resolver, playback, storage, collection and Rust checks; blocked only on three Dart informational lints in the migrated song-row cache, corrected here. Added remaining Settings and standalone folder status-bar targets, ported selected-cover and rapid transport artwork tests plus actual-pixel regression, expanded UI analyzer and official regression checks. Source-level integrations are not device-verified.
+- Candidate version 5.5.0 Build 182. Native iOS archive and IPA integrity check are gated on both regression jobs. Uses the official Xcode 27.1/Flutter/Rust configuration, except Discord SDK disabled as in previous custom builds (requires upstream private SDK credentials). Unsigned IPA requires user signing. Do not call it installable until archive and artifact verification pass. Check latest run and repair failures; no release/tag or original branch modifications.

@@ -76,3 +76,65 @@ jobs:
       - name: Analyze migrated artwork, collection and application paths
         run: |
           flutter analyze --no-pub lib/main.dart lib/services/downloaded_embedded_cover_resolver.dart lib/services/downloaded_embedded_cover_resolver_playback.dart lib/services/downloaded_embedded_cover_resolver_song_rows.dart lib/utils/playback_artwork.dart lib/services/playable_media.dart lib/services/library_collections_database.dart lib/providers/library_collections_provider.dart lib/services/restored_local_collections.dart lib/widgets/ios_status_bar_scroll_target.dart
+      - name: Analyze all migrated interfaces and artwork tests
+        run: |
+          flutter analyze --no-pub lib/screens/mornye_library_screen.dart lib/screens/home_tab.dart lib/screens/home_tab_widgets.dart lib/screens/queue_tab.dart lib/screens/now_playing_screen.dart lib/screens/settings/settings_tab.dart lib/widgets/library_directory_view.dart lib/widgets/collection_scaffold.dart lib/widgets/local_library_artwork_builder.dart lib/widgets/player_artwork.dart lib/widgets/mornye_player_artwork.dart lib/widgets/mini_player.dart lib/widgets/material_player_backdrop.dart lib/providers/local_library_provider.dart test/playback_prepared_artwork_test.dart test/local_library_artwork_builder_test.dart test/song_list_artwork_cache_test.dart test/support/prepared_playback_artwork_fixture.dart
+      - name: Verify actual artwork pixels, local cover policy and official crossfades
+        run: |
+          flutter test --reporter expanded --timeout 90s test/playback_prepared_artwork_test.dart test/player_artwork_test.dart test/local_library_artwork_builder_test.dart test/song_list_artwork_cache_test.dart test/music_player_media_metadata_test.dart test/playback_artwork_test.dart test/audio_service_playback_sync_test.dart
+      - name: Verify official library paging and routes
+        run: |
+          flutter test --reporter expanded --timeout 90s test/queue_library_pager_test.dart test/library_browse_sqlite_paging_test.dart test/now_playing_route_test.dart test/lazy_tab_view_test.dart
+  build-ios:
+    needs: [dart-storage-regression, rust-regression]
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      MORNYE_DISCORD_SDK: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select official Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app
+          xcodebuild -version
+      - name: Build Rust backend for iOS
+        run: bash scripts/build_ios.sh
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version-file: .fvmrc
+          cache: true
+      - name: Prepare Flutter and dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+          dart scripts/prepare_flutter_sdk.dart
+          dart run flutter_launcher_icons
+          cd ios
+          pod install
+      - name: Archive unsigned iOS app
+        run: |
+          flutter build ios --release --no-codesign --config-only --target lib/main.dart --dart-define="MORNYE_MOBILE=true" --dart-define="GIT_COMMIT=$(git rev-parse --short=8 HEAD)" --build-name=5.5.0 --build-number=182
+          cd ios
+          xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
+      - name: Verify native backend and package IPA
+        run: |
+          app=ios/build/Runner.xcarchive/Products/Applications/Runner.app
+          python3 -m unittest discover -s scripts -p 'test_check_backend_ios.py'
+          python3 scripts/check_backend_ios.py "$app" --dsym ios/build/Runner.xcarchive/dSYMs/Runner.app.dSYM --backend rust --archs arm64 --platform ios --release
+          test -s "$app/Extensions/LinkNowPlaying.appex/LinkNowPlaying"
+          mkdir -p build/ios/ipa/Payload
+          ditto "$app" build/ios/ipa/Payload/Runner.app
+          cd build/ios/ipa
+          zip -qry Mornye-v5.5.0-build182-unsigned.ipa Payload
+          unzip -tq Mornye-v5.5.0-build182-unsigned.ipa
+          python3 -c "import plistlib,zipfile; z=zipfile.ZipFile('Mornye-v5.5.0-build182-unsigned.ipa'); p=plistlib.loads(z.read('Payload/Runner.app/Info.plist')); assert p['CFBundleShortVersionString']=='5.5.0'; assert p['CFBundleVersion']=='182'; print(p['CFBundleIdentifier'],p['CFBundleShortVersionString'],p['CFBundleVersion'])"
+          shasum -a 256 Mornye-v5.5.0-build182-unsigned.ipa > SHA256SUMS.txt
+      - name: Upload verified unsigned IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mornye-v5.5.0-build182-unsigned-ipa
+          if-no-files-found: error
+          path: |
+            build/ios/ipa/Mornye-v5.5.0-build182-unsigned.ipa
+            build/ios/ipa/SHA256SUMS.txt

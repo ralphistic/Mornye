@@ -62,6 +62,9 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart'
     show databaseFactoryFfi, sqfliteFfiInit;
 
+import 'package:crypto/crypto.dart';
+import 'package:mornye/services/downloaded_embedded_cover_resolver.dart';
+import 'support/prepared_playback_artwork_fixture.dart';
 import 'support/fixed_settings.dart';
 import 'support/link_fakes.dart';
 import 'support/virtual_time.dart';
@@ -1261,6 +1264,153 @@ void main() {
       expect(player.playbackState.value.playing, isFalse);
     });
   });
+
+  test('iOS manual song selection publishes the verified thumbnail without waiting for full artwork', () async {
+    final root = await Directory.systemTemp.createTemp('player-selected-cover');
+    final calls = <String>[];
+    final release = Completer<void>();
+    final source = File('${root.path}/selected.flac');
+    DownloadedEmbeddedCoverResolver.setPersistentCacheDirectoryForTesting(
+      Directory('${root.path}/previews'),
+    );
+    mockPreparedArtworkExtraction(calls);
+    PlaybackArtworkCache.displayWidthForTesting = 64;
+    addTearDown(() async {
+      if (!release.isCompleted) release.complete();
+      PlaybackArtworkCache.displayWidthForTesting = null;
+      await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting(
+        preservePersistentFiles: false,
+      );
+      DownloadedEmbeddedCoverResolver.setPersistentCacheDirectoryForTesting(null);
+      clearPreparedArtworkExtraction();
+      await root.delete(recursive: true);
+    });
+    await writeArtworkFlac(source, await artworkPng(42));
+    final thumb = (await SongListArtworkCache.prepare(source.path))!;
+    final full = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(source.path))!;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(preparedArtworkBackend, (call) async {
+      if (call.method == 'runNativeDataJob') {
+        final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+        return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+      }
+      if (call.method != 'extractCoverToFile') {
+        return jsonEncode({'error': 'not available in test'});
+      }
+      await release.future;
+      final args = call.arguments as Map;
+      await File(args['output_path'] as String).writeAsBytes(
+        await readArtworkPicture(args['audio_path'] as String),
+      );
+      return jsonEncode({'success': true});
+    });
+    await File(full).delete();
+    expect(SongListArtworkCache.verifiedThumbnailPath(source.path), thumb);
+
+    final handler = await _runtime(
+      isIOS: true,
+      settings: const AppSettings(pauseOnMute: false, gaplessPlayback: false,
+        autoplay: false, autoMix: false),
+    ).initialize();
+    final selected = PlayableMedia(
+      id: 'manual-selected', source: source.path, title: 'Selected',
+      artist: 'Artist', duration: const Duration(seconds: 60),
+    );
+    try {
+      await handler.setQueueAndPlay([selected]);
+      final initial = handler.mediaItem.value!;
+      expect(initial.id, selected.id);
+      expect(initial.artUri, isNull, reason: 'do not publish a thumbnail to system metadata');
+      expect(initial.extras?['embeddedArtworkPending'], isTrue);
+      expect(initial.extras?['embeddedArtworkPreview'], Uri.file(thumb).toString());
+    } finally {
+      if (!release.isCompleted) release.complete();
+    }
+    for (var i = 0; i < 400; i++) {
+      if (handler.mediaItem.value?.extras?['embeddedArtworkPending'] == false) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    final upgraded = handler.mediaItem.value!;
+    expect(upgraded.id, selected.id);
+    expect(upgraded.artUri, Uri.file(PlaybackArtworkCache.readyPath(source.path)!));
+    expect(upgraded.extras?['embeddedArtworkPreview'], isNull);
+  }, skip: Platform.isWindows);
+
+  test('prepared iOS FLAC covers publish with each rapid transport change', () async {
+    final root = await Directory.systemTemp.createTemp('player-prepared-covers');
+    final calls = <String>[];
+    final songs = <PlayableMedia>[];
+    DownloadedEmbeddedCoverResolver.setPersistentCacheDirectoryForTesting(
+      Directory('${root.path}/previews'),
+    );
+    mockPreparedArtworkExtraction(calls);
+    PlaybackArtworkCache.displayWidthForTesting = 64;
+    addTearDown(() async {
+      PlaybackArtworkCache.displayWidthForTesting = null;
+      await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting(
+        preservePersistentFiles: false,
+      );
+      DownloadedEmbeddedCoverResolver.setPersistentCacheDirectoryForTesting(null);
+      clearPreparedArtworkExtraction();
+      await root.delete(recursive: true);
+    });
+    for (var i = 0; i < 8; i++) {
+      final source = File('${root.path}/track $i?.flac');
+      await writeArtworkFlac(source, await artworkPng(i));
+      songs.add(PlayableMedia(
+        id: 'track-$i', source: source.path, title: 'Track $i',
+        artist: 'Artist', duration: const Duration(seconds: 60),
+      ));
+    }
+    final handler = await _runtime(
+      isIOS: true,
+      settings: const AppSettings(pauseOnMute: false, gaplessPlayback: false,
+        autoplay: false, autoMix: false),
+    ).initialize();
+    await handler.setQueueAndPlay(songs);
+    // The actual transport, not the test, starts preparation of upcoming
+    // and preceding queue entries. At the initial position the 8 fit in
+    // the full-size decoded budget.
+    for (var i = 0; i < 400; i++) {
+      if (songs.every((s) => PlaybackArtworkCache.readyPath(s.source) != null) &&
+          handler.mediaItem.value?.artUri != null &&
+          handler.mediaItem.value?.extras?['embeddedArtworkPending'] != true) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    final expected = {
+      for (final song in songs) song.id:
+          Uri.file(PlaybackArtworkCache.readyPath(song.source)!),
+    };
+    final events = <MediaItem>[];
+    final subscription = handler.mediaItem.listen((item) {
+      if (item != null) events.add(item);
+    });
+    addTearDown(subscription.cancel);
+    for (var i = 1; i < songs.length; i++) {
+      await handler.skipToNext();
+      expect(handler.mediaItem.value!.id, songs[i].id);
+      expect(handler.mediaItem.value!.artUri, expected[songs[i].id]);
+    }
+    for (var i = songs.length - 2; i >= 0; i--) {
+      await handler.skipToPrevious();
+      expect(handler.mediaItem.value!.id, songs[i].id);
+      expect(handler.mediaItem.value!.artUri, expected[songs[i].id]);
+    }
+    await Future.wait([for (var i = 0; i < 5; i++) handler.skipToNext()]);
+    expect(handler.mediaItem.value!.id, songs[5].id);
+    await _settle();
+    expect(events, isNotEmpty);
+    for (final item in events) {
+      expect(item.artUri, expected[item.id], reason: item.id);
+      expect(item.extras?['embeddedArtworkPending'], isNot(true));
+    }
+    expect(calls, hasLength(songs.length),
+        reason: 'no repeated native extraction while skipping prewarmed tracks');
+  }, skip: Platform.isWindows);
 
   test('exclusive gapless advances metadata on one continuous deck', () async {
     final deck = _QueuedDeck();

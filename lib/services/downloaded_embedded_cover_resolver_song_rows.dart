@@ -7,7 +7,7 @@ class SongListArtworkCache {
   static const _directoryName = 'song_rows_v1';
   static const _thumbnailEdge = 224;
   static const _maxMemoryEntries = 1200;
-  static final _entries = LinkedHashMap<String, _SongRowCover>();
+  static final _entries = <String, _SongRowCover>{};
   static final _pending = <String, Future<String?>>{};
   static final _callbacks = <String, Set<VoidCallback>>{};
   static final _forced = <String>{};
@@ -404,7 +404,9 @@ class SongListArtworkCache {
     // An unchanged warm launch creates no new disk entries. Do not compete
     // with scrolling by walking the cache directory in that case.
     if (_writesSinceMaintenance == 0 ||
-        (_lastMaintenance != null && _writesSinceMaintenance < 128)) return;
+        (_lastMaintenance != null && _writesSinceMaintenance < 128)) {
+      return;
+    }
     final epoch = _epoch;
     final future = _maintain(epoch);
     _maintenance = future;
@@ -444,7 +446,9 @@ class SongListArtworkCache {
           final data = jsonDecode(await index.readAsString()) as Map<String, dynamic>;
           final source = data['source'];
           if (source is! String || _entries.containsKey(source) ||
-              _pending.containsKey(source)) continue;
+              _pending.containsKey(source)) {
+            continue;
+          }
           final name = data['file'];
           if (name is String &&
               RegExp(r'^[0-9a-f]{64}_[0-9a-f]{64}\.png$').hasMatch(name)) {

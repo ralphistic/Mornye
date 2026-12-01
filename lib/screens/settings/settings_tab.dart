@@ -1,3 +1,4 @@
+import 'package:mornye/widgets/ios_status_bar_scroll_target.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -167,6 +168,7 @@ class SettingsTab extends ConsumerStatefulWidget {
 }
 
 class _SettingsTabState extends ConsumerState<SettingsTab> {
+  final _settingsScroll = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   AppLocalizations? _cachedLocalizations;
@@ -245,6 +247,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   @override
   void dispose() {
     ShellNavigationService.unregisterSettingsDetailNavigator(this);
+    _settingsScroll.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -1191,8 +1194,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
             ];
     }
 
-    return MornyeSettingsTheme(
-      child: CustomScrollView(
+    final scrollView = CustomScrollView(
+        controller: Platform.isIOS ? _settingsScroll : null,
         slivers: [
           if (widget.asPage)
             AppSliverHeader.page(title: context.l10n.settingsTitle)
@@ -1276,7 +1279,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
           const NavBarSliverSpacer(),
           const SliverFillRemaining(hasScrollBody: false, child: SizedBox()),
         ],
-      ),
+    );
+    return MornyeSettingsTheme(
+      child: Platform.isIOS
+          ? IosStatusBarScrollTarget(controller: _settingsScroll, child: scrollView)
+          : scrollView,
     );
   }
 }

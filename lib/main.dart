@@ -30,6 +30,7 @@ import 'package:mornye/services/notification_service.dart';
 import 'package:mornye/services/platform_bridge.dart';
 import 'package:mornye/services/share_intent_service.dart';
 import 'package:mornye/services/cover_cache_manager.dart';
+import 'package:mornye/services/downloaded_embedded_cover_resolver.dart';
 import 'package:mornye/services/app_state_database.dart';
 import 'package:mornye/services/app_navigation_service.dart';
 import 'package:mornye/services/app_orientation.dart';
@@ -767,6 +768,8 @@ class _EagerInitializationState extends ConsumerState<EagerInitialization>
 
   @override
   void didHaveMemoryPressure() {
+    // Native Now Playing keeps its verified file path.
+    PlaybackArtworkCache.clearDecoded();
     // OS memory pressure: drop decoded bitmaps (disk caches stay intact) and
     // ask the native backend to release disposable runtimes and caches.
     final imageCache = PaintingBinding.instance.imageCache;

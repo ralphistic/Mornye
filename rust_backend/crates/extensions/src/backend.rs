@@ -226,6 +226,10 @@ impl Backend {
             .cleanup_connections()
             .map_err(|error| error.to_string())?;
         if under_pressure {
+            // Search results are disposable and can retain large provider JSON.
+            // Preserve them on ordinary backgrounding; drop them when iOS
+            // reports memory pressure without cancelling active requests.
+            self.share_cache.lock().expect("share cache lock").clear();
             self.manager
                 .environment()
                 .clear_isrc_cache()

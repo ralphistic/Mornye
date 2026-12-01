@@ -97,7 +97,7 @@ void main() {
         expect(changed, isNotNull);
         expect(changed, isNot(old));
         expect(calls, hasLength(31));
-        final decoded = PlaybackArtworkCache.imageForPath(changed, 64)!;
+        final decoded = PlaybackArtworkCache.imageForPath(changed!, 64)!;
         try {
           final bytes = (await decoded.toByteData(format: ui.ImageByteFormat.rawRgba))!;
           expect(bytes.buffer.asUint8List(bytes.offsetInBytes, 4), [120, 135, 77, 255]);
@@ -108,7 +108,7 @@ void main() {
         expect(calls, hasLength(31), reason: 'unchanged verified preview is reused');
         // Memory pressure must release decoded pixels without invalidating
         // native Now Playing artwork or existing widget-owned image handles.
-        final retained = PlaybackArtworkCache.imageForPath(changed!, 64)!;
+        final retained = PlaybackArtworkCache.imageForPath(changed, 64)!;
         try {
           PlaybackArtworkCache.clearDecoded();
           expect(PlaybackArtworkCache.readyPath(source.path, width: 64), isNull);

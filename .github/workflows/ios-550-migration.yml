@@ -1,0 +1,27 @@
+name: 5.5.0 migration Rust regression
+on:
+  push:
+    branches: [fix/v5.5.0-migration]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-550-migration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rust-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: rust_backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust_backend
+      - name: ICC and core artwork regression
+        run: cargo test --locked -p mornye-core cover:: -- --nocapture
+      - name: Native memory pressure cache regression
+        run: cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture

@@ -27,7 +27,7 @@ Future<String?> resolveEmbeddedArtworkUri(
   try {
     // FLAC embedded art is authoritative even when a stale thumbnail exists.
     // Keep 5.5.0's Windows path handling for other formats.
-    final isFlac = isLocalFlacArtworkSource(source);
+    final isFlac = !source.startsWith('content://') && isLocalFlacArtworkSource(source);
     if (!isFlac && artwork != null && isAbsoluteLocalPath(artwork)) {
       if (await File(artwork).exists()) return null;
     } else if (!isFlac && artwork != null && artwork.isNotEmpty) {

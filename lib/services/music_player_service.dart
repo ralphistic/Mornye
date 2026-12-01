@@ -3413,7 +3413,7 @@ class MusicPlayerHandler extends BaseAudioHandler
               : PlaybackArtworkCache.prepare(source))
           : DownloadedEmbeddedCoverResolver.resolveOrExtract(
               source,
-              requireFreshExtraction: media.kind.isSong && isLocalFlacArtworkSource(source),
+              requireFreshExtraction: media.kind.isSong && !source.startsWith('content://') && isLocalFlacArtworkSource(source),
             ),
     );
     if (artworkRevision != _artworkRequestRevision ||

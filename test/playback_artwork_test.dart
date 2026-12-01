@@ -103,6 +103,22 @@ void main() {
     },
   );
 
+  test('local FLAC replaces an existing stale cover with its embedded artwork', () async {
+    final oldCover = File('${directory.path}/stale.jpg');
+    final newCover = File('${directory.path}/embedded.jpg');
+    await oldCover.writeAsBytes([1]);
+    await newCover.writeAsBytes([2]);
+    final source = '${directory.path}/song.flac';
+    var reads = 0;
+    expect(await resolveEmbeddedArtworkUri(source, oldCover.uri.toString(),
+        extract: (path) async {
+          expect(path, source);
+          reads++;
+          return newCover.path;
+        }), newCover.uri.toString());
+    expect(reads, 1);
+  });
+
   test('a song on a Windows drive gets its embedded cover', () async {
     const source = r'D:\Music\Example Album\10 - Song.opus';
     final cover = File('${directory.path}/embedded.jpg');

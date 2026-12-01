@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/downloaded_embedded_cover_resolver.dart';
-import 'package:mornye/widgets/album_browse_artwork.dart';
+import 'package:crypto/crypto.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -83,6 +83,10 @@ void main() {
       DownloadedEmbeddedCoverResolver.setPersistentCacheDirectoryForTesting(previews);
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(backend, (call) async {
+        if (call.method == 'runNativeDataJob') {
+          final request = jsonDecode((call.arguments as Map)['request_json'] as String) as Map;
+          return {'sha256': (await sha256.bind(File(request['path'] as String).openRead()).first).toString()};
+        }
         expect(call.method, 'extractCoverToFile');
         extractions++;
         if (failExtraction) {
@@ -103,8 +107,7 @@ void main() {
         await expectThumbnail(first, [255, 0, 0, 255]);
         expect(SongListArtworkCache.resolve(source.path), first);
         expect(SongListArtworkCache.verifiedThumbnailPath(source.path), first);
-        expect(albumBrowsePreviewPath(source.path, '/old/scan.png'), first);
-        expect(await prepareAlbumBrowsePreviewPath(source.path, '/old/scan.png'), first);
+        expect(await SongListArtworkCache.prepare(source.path), first);
         expect(extractions, 1, reason: 'album previews share the verified thumbnail');
 
         await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
@@ -133,7 +136,7 @@ void main() {
         expect(extractions, 2);
         await expectThumbnail(changed, [0, 0, 255, 255]);
         expect(await File(first).exists(), isFalse);
-        expect(albumBrowsePreviewPath(source.path, '/old/scan.png'), changed);
+        expect(SongListArtworkCache.verifiedThumbnailPath(source.path), changed);
 
         // Full scan checks content, not merely source timestamps.
         current = red;
@@ -169,8 +172,8 @@ void main() {
         expect(await SongListArtworkCache.prepare(source.path), isNull);
         expect(SongListArtworkCache.resolve(source.path), isNull);
         expect(SongListArtworkCache.verifiedThumbnailPath(source.path), isNull);
-        expect(albumBrowsePreviewPath(source.path, '/old/scan.png'), isNull,
-            reason: 'a failed extraction must not show an obsolete scan cover');
+        expect(DownloadedEmbeddedCoverResolver.hasNoEmbeddedCover(source.path), isFalse,
+            reason: 'an extraction failure is not confirmed absence');
         expect(extractions, 5);
 
         await DownloadedEmbeddedCoverResolver.clearPersistentCache();

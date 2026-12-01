@@ -1,7 +1,8 @@
-name: 5.5.0 migration Rust regression
+name: Mornye 5.5.0 migration Rust regression
 on:
   push:
-    branches: [fix/v5.5.0-migration]
+    branches:
+      - fix/v5.5.0-migration
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,8 +17,11 @@ jobs:
       run:
         working-directory: rust_backend
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: rustup show
+      - uses: actions/checkout@v4
+      - name: Activate pinned Rust toolchain
+        run: rustup show
+      - name: Install native build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust_backend

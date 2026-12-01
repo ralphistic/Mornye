@@ -1,3 +1,4 @@
+import 'package:mornye/widgets/ios_status_bar_scroll_target.dart';
 import 'dart:async';
 
 import 'package:flutter/physics.dart';
@@ -1525,6 +1526,7 @@ class _MornyeLibraryScreenState extends ConsumerState<MornyeLibraryScreen>
         ),
       ),
     );
+    final scrollTarget = IosStatusBarScrollTarget(controller: _scroll, child: scrollView);
     if (_artistSplit) {
       final shown = _shownArtist(context);
       final search = SizedBox(
@@ -1553,7 +1555,7 @@ class _MornyeLibraryScreenState extends ConsumerState<MornyeLibraryScreen>
               focusNode: _artistListFocus,
               onFocusChange: (_) => setState(() {}),
               onKeyEvent: _onArtistListKey,
-              child: scrollView,
+              child: scrollTarget,
             ),
           ),
           VerticalDivider(
@@ -1585,14 +1587,14 @@ class _MornyeLibraryScreenState extends ConsumerState<MornyeLibraryScreen>
         ],
       );
     }
-    if (!_phoneOverview) return scrollView;
+    if (!_phoneOverview) return scrollTarget;
     // Back while editing leaves editing, which has already saved.
     return PopScope(
       canPop: !_editing,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _editing) _setEditing(false);
       },
-      child: scrollView,
+      child: scrollTarget,
     );
   }
 

@@ -1,3 +1,4 @@
+import 'package:mornye/widgets/ios_status_bar_scroll_target.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' show Random;
@@ -955,7 +956,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
         downloadQueueLookupProvider.select((s) => s.notCompletedItemIds),
       );
       final colors = Theme.of(context).colorScheme;
-      return CustomScrollView(
+      final scrollView = CustomScrollView(
+        controller: _libraryScrollController,
         slivers: [
           AppSliverHeader.page(title: context.l10n.libraryDownloads),
           _buildQueueHeaderSliver(context, colors),
@@ -984,6 +986,7 @@ class _QueueTabState extends ConsumerState<QueueTab> {
           const NavBarSliverSpacer(),
         ],
       );
+      return IosStatusBarScrollTarget(controller: _libraryScrollController, child: scrollView);
     }
 
     final hasQueueItems = ref.watch(
@@ -1477,7 +1480,11 @@ class _QueueTabState extends ConsumerState<QueueTab> {
             .firstOrNull;
         if (anchor != null) _playLibraryItem(anchor, selectionItems);
       },
-      child: page,
+      child: IosStatusBarScrollTarget(
+        controller: _libraryScrollController,
+        hasMoreScrollOffset: () => _libraryScrollKey.currentState?.innerController.positions.any((position) => position.pixels > position.minScrollExtent) ?? false,
+        child: page,
+      ),
     );
   }
 

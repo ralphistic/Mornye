@@ -3394,7 +3394,6 @@ class MusicPlayerHandler extends BaseAudioHandler
     PlayableMedia media,
     int generation,
   ) async {
-    if (!media.kind.isSong || isCueVirtualPath(media.source)) return;
     final artworkRevision = ++_artworkRequestRevision;
     if (_runtime.arrivingFile(media.source) case final arriving?) {
       try {
@@ -3414,7 +3413,7 @@ class MusicPlayerHandler extends BaseAudioHandler
               : PlaybackArtworkCache.prepare(source))
           : DownloadedEmbeddedCoverResolver.resolveOrExtract(
               source,
-              requireFreshExtraction: true,
+              requireFreshExtraction: media.kind.isSong && isLocalFlacArtworkSource(source),
             ),
     );
     if (artworkRevision != _artworkRequestRevision ||

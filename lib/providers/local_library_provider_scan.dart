@@ -640,6 +640,14 @@ extension _LocalLibraryScan on LocalLibraryNotifier {
     }
     if (!ref.mounted) return;
 
+    if (Platform.isIOS) {
+      try {
+        await ref.read(libraryCollectionsProvider.notifier).reconcilePendingRestoredLocalTracks();
+      } catch (error) {
+        _log.w('Deferred local collection matching failed: $error');
+      }
+    }
+    if (!ref.mounted) return;
     await _refreshSummaryFromStorage(
       lastScannedAt: now,
       excludedDownloadedCount: skippedDownloads,

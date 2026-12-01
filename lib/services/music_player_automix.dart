@@ -482,11 +482,13 @@ class _MusicAutoMix {
       rate = plan.rate;
       handler._runtime.personalization.begin(_learningTrack(next));
       handler._playbackInstance++;
+      handler._warmPlaybackArtwork();
       handler.mediaItem.add(
         handler
             ._toMediaItem(
               next,
               resolvedSource: next.isContentUri ? _nextPath : null,
+              currentTrack: true,
             )
             .copyWith(duration: _nextDuration),
       );

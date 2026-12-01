@@ -1,3 +1,4 @@
+import 'package:mornye/widgets/ios_status_bar_scroll_target.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -1078,7 +1079,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
       });
     }
 
-    return GestureDetector(
+    final content = GestureDetector(
       onTap: () {
         if (_searchFocusNode.hasFocus) {
           _searchFocusNode.unfocus();
@@ -1160,6 +1161,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
         ),
       ),
     );
+    return IosStatusBarScrollTarget(controller: _homeScrollController, child: content);
   }
 
   void _setSearchScope({required bool library}) {

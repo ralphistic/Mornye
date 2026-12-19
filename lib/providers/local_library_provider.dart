@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:mornye/utils/saf_display_path.dart';
 import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +13,10 @@ import 'package:mornye/providers/library_album_artwork_provider.dart';
 import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/cover_store.dart';
+import 'package:mornye/services/downloaded_embedded_cover_resolver.dart';
 import 'package:mornye/services/library_cleanup.dart';
 import 'package:mornye/services/library_collections_database.dart';
+import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/services/library_database.dart';
 import 'package:mornye/services/network_library_scanner.dart';
 import 'package:mornye/services/network_storage_service.dart';
@@ -152,8 +155,10 @@ class LocalLibraryState {
   }
 }
 
-typedef LocalLibraryAvailabilityProbe =
-    Future<bool?> Function(String path, {String? bookmark});
+typedef LocalLibraryAvailabilityProbe = Future<bool?> Function(
+  String path, {
+  String? bookmark,
+});
 
 /// Whether the songs of the `network://` source [source] (its host) show:
 /// true or false, or null to keep them as they are. Mornye Link decides it,
@@ -251,11 +256,10 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
         final requestId = _nativeLibraryRequestId;
         if (requestId != null) {
           unawaited(
-            PlatformBridge.cancelNativeDataJob(requestId).catchError((
-              Object error,
-            ) {
-              _log.w('Failed to cancel disposed library ingestion: $error');
-            }),
+            PlatformBridge.cancelNativeDataJob(requestId)
+                .catchError((Object error) {
+                  _log.w('Failed to cancel disposed library ingestion: $error');
+                }),
           );
         }
         unawaited(
@@ -782,9 +786,10 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
             }
             // Recheck access after the file probes, before deleting a page.
             // An empty but readable source is valid; an offline one throws.
-            await Directory(
-              securityAccess?.path ?? source.path,
-            ).list(followLinks: false).take(1).drain<void>();
+            await Directory(securityAccess?.path ?? source.path)
+                .list(followLinks: false)
+                .take(1)
+                .drain<void>();
             return true;
           },
         );

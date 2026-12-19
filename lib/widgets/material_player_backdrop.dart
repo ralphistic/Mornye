@@ -113,6 +113,12 @@ class MaterialPlayerBackdrop extends StatelessWidget {
                         trackAnimation:
                             mediaItem.extras?['trackArtworkAnimation']
                                 as String?,
+                        embeddedArtworkPending:
+                            mediaItem.extras?['embeddedArtworkPending'] == true,
+                        pendingPreviewUri:
+                            mediaItem.extras?['embeddedArtworkPreview']
+                                as String?,
+                        holdPendingArtwork: true,
                         colorScheme: colorScheme,
                         cacheWidth: PlayerArtwork.transitionCacheWidth(context),
                         crossfade: trackChange,
@@ -294,9 +300,8 @@ class _RenderFadeBand extends RenderProxyBox {
     // The layer draws the shader from the band's corner, so the gradient's
     // box starts above it, where the cover's box starts.
     layer = (layer ?? ShaderMaskLayer())
-      ..shader = _fade(
-        _fadeStart,
-      ).createShader(Rect.fromLTWH(0, -top, size.width, size.height))
+      ..shader = _fade(_fadeStart)
+          .createShader(Rect.fromLTWH(0, -top, size.width, size.height))
       ..maskRect = band.shift(offset)
       ..blendMode = BlendMode.dstIn;
     context.pushLayer(layer!, (context, offset) {

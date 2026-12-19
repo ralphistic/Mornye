@@ -161,9 +161,8 @@ extension _QueueTabItemWidgets on _QueueTabState {
                       artistId: item.track.artistId,
                       coverUrl: item.track.coverUrl,
                       extensionId: item.track.source,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                     if (item.status == DownloadStatus.downloading) ...[
                       const SizedBox(height: 5),
@@ -186,9 +185,8 @@ extension _QueueTabItemWidgets on _QueueTabState {
                         '${context.l10n.networkUploading}${item.bytesTotal > 0 ? ' • ${(100 * item.bytesReceived / item.bytesTotal).round()}%' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: colorScheme.primary,
-                        ),
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: colorScheme.primary),
                       ),
                     ],
                     if (item.status == DownloadStatus.failed) ...[
@@ -550,9 +548,8 @@ extension _QueueTabItemWidgets on _QueueTabState {
         _localizedDownloadError(context, _downloadErrorForDisplay(item)),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.labelSmall?.copyWith(color: colorScheme.error),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: colorScheme.error),
       );
     }
 
@@ -1032,7 +1029,9 @@ extension _QueueTabItemWidgets on _QueueTabState {
     );
 
     // Scanned SAF tracks also recover artwork after a transient provider error.
-    if (isDownloaded || item.filePath.startsWith('content://')) {
+    if (isDownloaded ||
+        item.filePath.startsWith('content://') ||
+        DownloadedEmbeddedCoverResolver.isLocalFlac(item.filePath)) {
       return OfflineAvailabilityCover(
         item: item,
         inset: badgeInset,
@@ -1067,6 +1066,11 @@ extension _QueueTabItemWidgets on _QueueTabState {
   ]) {
     final cacheSize = size != null ? (size * 2).toInt() : 200;
     final iconSize = size != null ? size * 0.4 : 32.0;
+    final isFlac = DownloadedEmbeddedCoverResolver.isLocalFlac(item.filePath);
+    final useSongThumbnail =
+        Platform.isIOS &&
+        size != null &&
+        SongListArtworkCache.supports(item.filePath);
 
     Widget buildPlaceholder({
       bool isLocal = false,
@@ -1114,7 +1118,7 @@ extension _QueueTabItemWidgets on _QueueTabState {
     Widget fadeInFileImage(Widget child, int? frame, bool wasSync) {
       if (wasSync) return child;
       final Widget backdrop;
-      if (isDownloaded && item.coverUrl != null) {
+      if (!isFlac && isDownloaded && item.coverUrl != null) {
         backdrop = CachedCoverImage(
           imageUrl: item.coverUrl!,
           width: size,
@@ -1139,10 +1143,13 @@ extension _QueueTabItemWidgets on _QueueTabState {
       return SizedBox(width: size, height: size, child: animated);
     }
 
-    if (isDownloaded) {
-      final embeddedCoverPath = _resolveDownloadedEmbeddedCoverPath(
-        item.filePath,
-      );
+    if (isDownloaded || isFlac) {
+      final embeddedCoverPath = useSongThumbnail
+          ? SongListArtworkCache.resolve(
+              item.filePath,
+              onChanged: _embeddedCoverChangedCallback(item.filePath),
+            )
+          : _resolveDownloadedEmbeddedCoverPath(item.filePath);
       if (embeddedCoverPath != null) {
         return ClipRRect(
           borderRadius: BorderRadius.circular(8),
@@ -1152,10 +1159,11 @@ extension _QueueTabItemWidgets on _QueueTabState {
             height: size,
             fit: BoxFit.cover,
             cacheWidth: cacheSize,
-            gaplessPlayback: true,
+            gaplessPlayback: !isFlac,
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
                 fadeInFileImage(child, frame, wasSynchronouslyLoaded),
-            errorBuilder: (context, error, stackTrace) => item.coverUrl != null
+            errorBuilder: (context, error, stackTrace) =>
+                !isFlac && item.coverUrl != null
                 ? CachedCoverImage(
                     imageUrl: item.coverUrl!,
                     width: size,
@@ -1168,6 +1176,15 @@ extension _QueueTabItemWidgets on _QueueTabState {
           ),
         );
       }
+    }
+
+    if (isFlac &&
+        !(useSongThumbnail
+            ? SongListArtworkCache.hasNoEmbeddedCover(item.filePath)
+            : DownloadedEmbeddedCoverResolver.hasNoEmbeddedCover(
+                item.filePath,
+              ))) {
+      return buildPlaceholder(isLocal: !isDownloaded, recoverDocument: false);
     }
 
     if (item.coverUrl != null) {
@@ -1523,9 +1540,8 @@ extension _QueueTabItemWidgets on _QueueTabState {
         Widget artist() => ClickableArtistName(
           artistName: item.artistName,
           coverUrl: item.coverUrl,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: textColor),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: textColor),
         );
         Widget details() => Row(
           children: [
@@ -1550,9 +1566,8 @@ extension _QueueTabItemWidgets on _QueueTabState {
                 dateStr,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.labelSmall?.copyWith(color: textColor),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: textColor),
               ),
             ),
             if (quality != null && quality.isNotEmpty) ...[
@@ -1871,9 +1886,8 @@ extension _QueueTabItemWidgets on _QueueTabState {
       subtitle: ClickableArtistName(
         artistName: item.artistName,
         coverUrl: item.coverUrl,
-        style: Theme.of(
-          context,
-        ).textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: colorScheme.onSurfaceVariant),
       ),
     );
   }

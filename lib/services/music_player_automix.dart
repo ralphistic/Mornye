@@ -508,11 +508,13 @@ class _MusicAutoMix {
       rate = plan.rate;
       handler._runtime.personalization.begin(_learningTrack(next));
       handler._playbackInstance++;
+      handler._warmPlaybackArtwork();
       handler._covers.publish(
         handler
             ._toMediaItem(
               next,
               resolvedSource: next.isContentUri ? _nextPath : null,
+              currentTrack: true,
             )
             .copyWith(duration: _nextDuration),
       );
@@ -526,6 +528,7 @@ class _MusicAutoMix {
       );
       handler._broadcastPosition(audiblePosition, force: true);
       handler._broadcastState(playerState: PlaybackDeckState.playing);
+      unawaited(handler._refreshIosControlsAfterTransition());
       unawaited(handler._persistSession(position: audiblePosition));
       // The plan, fadeDuration and the phase lock's beat are song time; the
       // effect handover below is a short clock-time crossfade between two

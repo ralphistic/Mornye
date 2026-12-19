@@ -374,6 +374,11 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
                   dimension: coverSize,
                   child: PlayerArtwork(
                     artUri: mediaItem.artUri?.toString(),
+                    embeddedArtworkPending:
+                        mediaItem.extras?['embeddedArtworkPending'] == true,
+                    pendingPreviewUri:
+                        mediaItem.extras?['embeddedArtworkPreview'] as String?,
+                    holdPendingArtwork: true,
                     colorScheme: colorScheme,
                     cacheWidth: PlayerArtwork.miniCacheWidth,
                     iconSize: 22,
@@ -868,9 +873,8 @@ class _MiniPlayerBodyState extends ConsumerState<_MiniPlayerBody>
           child: ExplicitTrackTitle(
             title: mediaItem.title,
             explicit: parseExplicitFlag(mediaItem.extras?['explicit']) == true,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w600),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1274,6 +1278,11 @@ class _MiniPlayerCoverState extends ConsumerState<_MiniPlayerCover> {
     final mediaItem = widget.mediaItem;
     final cover = PlayerArtwork(
       artUri: mediaItem.artUri?.toString(),
+      embeddedArtworkPending:
+          mediaItem.extras?['embeddedArtworkPending'] == true,
+      pendingPreviewUri: mediaItem.extras?['embeddedArtworkPreview'] as String?,
+      holdPendingArtwork: true,
+      trackAnimation: mediaItem.extras?['trackArtworkAnimation'] as String?,
       colorScheme: widget.colorScheme,
       cacheWidth: PlayerArtwork.miniCacheWidth,
       iconSize: 22,

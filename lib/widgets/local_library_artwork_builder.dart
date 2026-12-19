@@ -99,7 +99,8 @@ class _LocalLibraryArtworkBuilderState
         ? null
         : coverFilePath(candidate) ?? candidate;
     final path = _coverPath;
-    if (path == null || _isRecentlyVerified(path)) return;
+    if (path == null || _isRecentlyVerified(path) || isHttpCoverUrl(path))
+      return;
     // Album rows often mount together. Share just the scan check so each
     // song still resolves its own embedded artwork when the thumbnail is gone.
     final check = _pendingChecks.putIfAbsent(path, () => _available(path));
@@ -136,12 +137,17 @@ class _LocalLibraryArtworkBuilderState
 
   @override
   Widget build(BuildContext context) {
-    final cover =
-        _coverPath ??
-        DownloadedEmbeddedCoverResolver.resolve(
-          widget.filePath,
-          onChanged: _onCoverChanged,
-        );
+    final cover = DownloadedEmbeddedCoverResolver.isLocalFlac(widget.filePath)
+        ? DownloadedEmbeddedCoverResolver.resolveDisplayCover(
+            widget.filePath,
+            fallback: _coverPath,
+            onChanged: _onCoverChanged,
+          )
+        : _coverPath ??
+              DownloadedEmbeddedCoverResolver.resolve(
+                widget.filePath,
+                onChanged: _onCoverChanged,
+              );
     return widget.builder(context, cover);
   }
 }

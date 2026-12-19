@@ -17,6 +17,70 @@ Map<String, dynamic> _media(int index, {String? artwork, String? source}) =>
     ).toJson();
 
 void main() {
+  test('iOS startup publishes saved queue without waiting on artwork or file providers', () async {
+    final source = '/private/var/mobile/Library/External/Music/Continue?.flac';
+    final result = await prepareRestoredPlaybackMedia(
+      [_media(0, source: source), _media(1)],
+      deferIosArtworkRecovery: true,
+      fileExists: (_) async => throw StateError('File provider unavailable'),
+      loadLibraryCoverPath: (_) async =>
+          throw StateError('Cover database unavailable'),
+    );
+    expect(result.items.map((item) => item.source), [source, '/music/1.flac']);
+    expect(result.keptOriginalIndices, [0, 1]);
+  });
+
+  test(
+    'iOS startup keeps a queue if the relocated source cannot yet be checked',
+    () async {
+      const oldRoot = '/var/mobile/Containers/Data/Application/AAAA';
+      const currentRoot = '/var/mobile/Containers/Data/Application/BBBB';
+      const suffix = '/Documents/Mornye/Song.flac';
+      final result = await prepareRestoredPlaybackMedia(
+        [_media(0, source: '$oldRoot$suffix'), _media(1)],
+        iosDocumentsPath: '$currentRoot/Documents',
+        deferIosArtworkRecovery: true,
+        fileExists: (_) async => throw StateError('Protected file unavailable'),
+        loadLibraryCoverPath: (_) async =>
+            throw StateError('Cover database unavailable'),
+      );
+      expect(result.items.map((item) => item.source), [
+        '$oldRoot$suffix',
+        '/music/1.flac',
+      ]);
+      expect(result.keptOriginalIndices, [0, 1]);
+    },
+  );
+
+  test('iOS restores exact relocated audio and keeps temporarily unavailable files', () async {
+    const oldRoot = '/var/mobile/Containers/Data/Application/AAAA';
+    const currentRoot = '/var/mobile/Containers/Data/Application/BBBB';
+    const suffix = '/Documents/Mornye/Continue? #1 日本語.flac';
+    const external = '/var/mobile/Library/External/Music/Other.flac';
+    final result = await prepareRestoredPlaybackMedia(
+      [_media(0, source: '$oldRoot$suffix'), _media(1, source: external)],
+      iosDocumentsPath: '$currentRoot/Documents',
+      fileExists: (path) async => path == '$currentRoot$suffix',
+      loadLibraryCoverPath: (_) async => null,
+    );
+    expect(result.items.map((item) => item.source), [
+      '$currentRoot$suffix',
+      external,
+    ]);
+    expect(result.keptOriginalIndices, [0, 1]);
+    expect(result.sourceRelocated, isTrue);
+
+    final locked = await prepareRestoredPlaybackMedia(
+      [_media(0, source: '$oldRoot$suffix')],
+      iosDocumentsPath: '$currentRoot/Documents',
+      fileExists: (_) async => false,
+      loadLibraryCoverPath: (_) async => null,
+    );
+    expect(locked.items.single.source, '$oldRoot$suffix');
+    expect(locked.keptOriginalIndices, [0]);
+    expect(locked.sourceRelocated, isFalse);
+  });
+
   test(
     'an unavailable new folder does not abort restore of other songs',
     () async {
@@ -52,39 +116,36 @@ void main() {
     },
   );
 
-  test(
-    'iOS restore validates rebased artwork and requests a queue rewrite',
-    () async {
-      const oldContainer =
-          '/var/mobile/Containers/Data/Application/11111111-1111-1111-1111-111111111111';
-      const currentContainer =
-          '/var/mobile/Containers/Data/Application/22222222-2222-2222-2222-222222222222';
-      const suffix = '/Library/Application Support/covers/Album Cover.jpg';
-      final checked = <String>[];
-      final result = await prepareRestoredPlaybackMedia(
-        [
-          _media(
-            0,
-            source: 'network://fixture/music.flac',
-            artwork: Uri.file('$oldContainer$suffix').toString(),
-          ),
-        ],
-        iosDocumentsPath: '$currentContainer/Documents',
-        fileExists: (path) async {
-          checked.add(path);
-          return path == '$currentContainer$suffix';
-        },
-        loadLibraryCoverPath: (_) => throw StateError('Unexpected lookup'),
-      );
-      expect(checked, ['$currentContainer$suffix']);
-      expect(
-        result.items.single.artUri,
-        Uri.file('$currentContainer$suffix').toString(),
-      );
-      expect(result.keptOriginalIndices, [0]);
-      expect(result.artworkRelocated, isTrue);
-    },
-  );
+  test('iOS restore validates rebased artwork and requests a queue rewrite', () async {
+    const oldContainer =
+        '/var/mobile/Containers/Data/Application/11111111-1111-1111-1111-111111111111';
+    const currentContainer =
+        '/var/mobile/Containers/Data/Application/22222222-2222-2222-2222-222222222222';
+    const suffix = '/Library/Application Support/covers/Album Cover.jpg';
+    final checked = <String>[];
+    final result = await prepareRestoredPlaybackMedia(
+      [
+        _media(
+          0,
+          source: 'network://fixture/music.flac',
+          artwork: Uri.file('$oldContainer$suffix').toString(),
+        ),
+      ],
+      iosDocumentsPath: '$currentContainer/Documents',
+      fileExists: (path) async {
+        checked.add(path);
+        return path == '$currentContainer$suffix';
+      },
+      loadLibraryCoverPath: (_) => throw StateError('Unexpected lookup'),
+    );
+    expect(checked, ['$currentContainer$suffix']);
+    expect(
+      result.items.single.artUri,
+      Uri.file('$currentContainer$suffix').toString(),
+    );
+    expect(result.keptOriginalIndices, [0]);
+    expect(result.artworkRelocated, isTrue);
+  });
 
   test(
     'cache eviction rechecks old paths while retaining shared cover and order',
@@ -217,32 +278,29 @@ void main() {
     expect(result.artworkRelocated, isTrue);
   });
 
-  test(
-    'remote and SAF sources skip file access and invalid entries retain indices',
-    () async {
-      final result = await prepareRestoredPlaybackMedia(
-        [
-          null,
-          {'id': 'invalid'},
-          _media(
-            2,
-            source: 'network://fixture/track.flac',
-            artwork: 'https://example.test/a.jpg',
-          ),
-          _media(
-            3,
-            source: 'content://example.documents/track',
-            artwork: 'https://example.test/a.jpg',
-          ),
-        ],
-        fileExists: (_) => throw StateError('Unexpected file check'),
-        loadLibraryCoverPath: (_) => throw StateError('Unexpected lookup'),
-      );
-      expect(result.keptOriginalIndices, [2, 3]);
-      expect(result.items.map((item) => item.id), ['2', '3']);
-      expect(result.artworkRelocated, isFalse);
-    },
-  );
+  test('remote and SAF sources skip file access and invalid entries retain indices', () async {
+    final result = await prepareRestoredPlaybackMedia(
+      [
+        null,
+        {'id': 'invalid'},
+        _media(
+          2,
+          source: 'network://fixture/track.flac',
+          artwork: 'https://example.test/a.jpg',
+        ),
+        _media(
+          3,
+          source: 'content://example.documents/track',
+          artwork: 'https://example.test/a.jpg',
+        ),
+      ],
+      fileExists: (_) => throw StateError('Unexpected file check'),
+      loadLibraryCoverPath: (_) => throw StateError('Unexpected lookup'),
+    );
+    expect(result.keptOriginalIndices, [2, 3]);
+    expect(result.items.map((item) => item.id), ['2', '3']);
+    expect(result.artworkRelocated, isFalse);
+  });
 
   test(
     'restore drops loopback and temporary covers of older sessions',

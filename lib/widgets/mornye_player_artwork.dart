@@ -48,6 +48,11 @@ class _MornyePlayerArtworkState extends ConsumerState<MornyePlayerArtwork> {
       artUri: widget.mediaItem.artUri?.toString(),
       trackAnimation:
           widget.mediaItem.extras?['trackArtworkAnimation'] as String?,
+      embeddedArtworkPending:
+          widget.mediaItem.extras?['embeddedArtworkPending'] == true,
+      pendingPreviewUri:
+          widget.mediaItem.extras?['embeddedArtworkPreview'] as String?,
+      holdPendingArtwork: true,
       colorScheme: Theme.of(context).colorScheme,
       cacheWidth: PlayerArtwork.transitionCacheWidth(context),
       crossfade: widget.crossfade,

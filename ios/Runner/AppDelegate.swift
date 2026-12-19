@@ -1,5 +1,7 @@
 import AuthenticationServices
+import AVFAudio
 import Flutter
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
@@ -8,6 +10,29 @@ import UniformTypeIdentifiers
     // Widget playback intents can launch the process before any scene exists.
     // Keep one headless-capable engine and attach that same player to the UI.
     lazy var playerEngine = FlutterEngine(name: "mornye-player", project: nil, allowHeadlessExecution: true)
+    // Only called for the resolver's temporary display copy, never the audio file.
+    private func normalizeDisplayPreview(at url: URL) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let originalSpace = image.colorSpace,
+              originalSpace.model == .rgb,
+              originalSpace.name != CGColorSpace.sRGB,
+              image.width > 0, image.height > 0,
+              image.width <= 16000000 / image.height,
+              let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
+        guard let converted = context.makeImage() else { return }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(destination, converted, nil)
+        guard CGImageDestinationFinalize(destination) else { return }
+        try? (data as Data).write(to: url, options: .atomic)
+    }
+
     private let CHANNEL = "com.zarz.mornye/backend"
     private let DOWNLOAD_PROGRESS_STREAM_CHANNEL = "com.zarz.mornye/download_progress_stream"
     private let LIBRARY_SCAN_PROGRESS_STREAM_CHANNEL = "com.zarz.mornye/library_scan_progress_stream"
@@ -27,6 +52,8 @@ import UniformTypeIdentifiers
     private var playbackNotification: PlaybackNotificationBridge?
     private var linkNowPlaying: LinkNowPlayingBridge?
     private var audioRouteInfo: AudioRouteInfoBridge?
+    private var audioLifecycleChannel: FlutterMethodChannel?
+    private var audioLifecycleObservers: [NSObjectProtocol] = []
     private var spatialAudio: SpatialAudioBridge?
     private var musicHaptics: MusicHapticsBridge?
     private var audioOutput: AudioOutputBridge?
@@ -110,7 +137,58 @@ import UniformTypeIdentifiers
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
+    /// iOS 27's session lifecycle replaces legacy interruption end signals,
+    /// which can never arrive when another app takes over audio.
+    private func configureAudioLifecycle(_ messenger: FlutterBinaryMessenger) {
+        let channel = FlutterMethodChannel(
+            name: "com.zarz.mornye/audio_lifecycle", binaryMessenger: messenger
+        )
+        audioLifecycleChannel = channel
+        channel.setMethodCallHandler { call, result in
+            guard call.method == "supported" else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            if #available(iOS 27.0, *) {
+                result(true)
+            } else {
+                result(false)
+            }
+        }
+
+        if #available(iOS 27.0, *) {
+            guard audioLifecycleObservers.isEmpty else { return }
+            let session = AVAudioSession.sharedInstance()
+            let center = NotificationCenter.default
+            audioLifecycleObservers.append(center.addObserver(
+                forName: AVAudioSession.didBecomeInactiveNotification,
+                object: session, queue: .main
+            ) { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.deactivationContextKey]
+                        as? AVAudioSession.DeactivationContext,
+                      context.source == .system else { return }
+                self?.audioLifecycleChannel?.invokeMethod("systemInterruption", arguments: nil)
+            })
+            audioLifecycleObservers.append(center.addObserver(
+                forName: AVAudioSession.resumptionRecommendationNotification,
+                object: session, queue: .main
+            ) { [weak self] notification in
+                guard let context = notification.userInfo?[AVAudioSession.resumptionContextKey]
+                        as? AVAudioSession.ResumptionContext else { return }
+                switch context.recommendation {
+                case .shouldResume:
+                    self?.audioLifecycleChannel?.invokeMethod("resumeRecommendation", arguments: true)
+                case .shouldNotResume:
+                    self?.audioLifecycleChannel?.invokeMethod("resumeRecommendation", arguments: false)
+                @unknown default:
+                    break
+                }
+            })
+        }
+    }
+
     private func configureFlutterEngine(_ messenger: FlutterBinaryMessenger, registry: FlutterPluginRegistry) {
+        configureAudioLifecycle(messenger)
         let audioChannel = FlutterMethodChannel(name: "com.zarz.mornye/open_audio", binaryMessenger: messenger)
         audioOpenChannel = audioChannel
         audioChannel.setMethodCallHandler { [weak self] call, result in
@@ -615,6 +693,9 @@ import UniformTypeIdentifiers
             let audioPath = args["audio_path"] as! String
             let outputPath = args["output_path"] as! String
             try coreBackend.extractCoverToFile(audioPath: audioPath, outputPath: outputPath)
+            if args["display_preview"] as? Bool == true {
+                normalizeDisplayPreview(at: URL(fileURLWithPath: outputPath))
+            }
             return "{\"success\":true}"
 
 

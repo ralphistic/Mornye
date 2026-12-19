@@ -137,9 +137,10 @@ extension _TrackMetadataCover on _TrackMetadataScreenState {
     String? newPreviewPath;
     ({int width, int height})? newDimensions;
     try {
-      newPreviewPath = await DownloadedEmbeddedCoverResolver.resolveOrExtract(
-        sourcePath,
-      );
+      newPreviewPath =
+          Platform.isIOS && PlaybackArtworkCache.supports(sourcePath)
+          ? await PlaybackArtworkCache.prepareFile(sourcePath)
+          : await DownloadedEmbeddedCoverResolver.resolveOrExtract(sourcePath);
       if (newPreviewPath != null) {
         final cachedCover = force
             ? null

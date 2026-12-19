@@ -135,7 +135,7 @@ impl Backend {
 
 #[cfg(test)]
 mod tests {
-    use super::Cache;
+    use super::{Backend, Cache};
 
     #[test]
     fn collection_share_cache_is_bounded_fifo_and_revisions_are_distinct() {
@@ -152,5 +152,35 @@ mod tests {
         assert_eq!(cache.values[&(1, "0".into())], "new revision");
         cache.clear();
         assert!(cache.values.is_empty() && cache.order.is_empty());
+    }
+
+    #[test]
+    fn memory_pressure_drops_share_results_but_background_release_retains_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let backend = Backend::new(
+            &directory.path().join("sources"),
+            &directory.path().join("data"),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "1",
+            crate::RuntimeLimits::default(),
+        )
+        .unwrap();
+        backend
+            .share_cache
+            .lock()
+            .unwrap()
+            .put((0, "album".into()), "cached provider response".into());
+
+        backend.release_memory(false).unwrap();
+        assert_eq!(backend.share_cache.lock().unwrap().values.len(), 1);
+
+        backend.release_memory(true).unwrap();
+        let cache = backend.share_cache.lock().unwrap();
+        assert!(cache.values.is_empty() && cache.order.is_empty());
+        drop(cache);
+
+        // Releasing disposable provider data must leave the owner usable.
+        backend.release_memory(false).unwrap();
+        backend.shutdown_checked().unwrap();
     }
 }

@@ -335,6 +335,20 @@ extension _LocalLibraryScan on LocalLibraryNotifier {
           _log.i('Skipped $skippedDownloads files already in download history');
         }
         if (forceFullScan) {
+          // Keep official thumbnail rewriting. Refresh only the separate iOS
+          // embedded-preview caches, retaining content-verified disk images.
+          if (Platform.isIOS) {
+            try {
+              await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+                preserveVerifiedFlacPreviews: true,
+              );
+              DownloadedEmbeddedCoverResolver.announcePreviewsCleared();
+            } catch (error) {
+              // A cache maintenance failure must not mark a successful scan failed.
+              _log.w('Could not refresh verified artwork previews: $error');
+            }
+          }
+          if (!ref.mounted) return;
           // A forced scan rewrites thumbnails under their existing paths.
           PaintingBinding.instance.imageCache
             ..clear()
@@ -640,6 +654,16 @@ extension _LocalLibraryScan on LocalLibraryNotifier {
     }
     if (!ref.mounted) return;
 
+    if (Platform.isIOS) {
+      try {
+        await ref
+            .read(libraryCollectionsProvider.notifier)
+            .reconcilePendingRestoredLocalTracks();
+      } catch (error) {
+        _log.w('Deferred local collection matching failed: $error');
+      }
+    }
+    if (!ref.mounted) return;
     await _refreshSummaryFromStorage(
       lastScannedAt: now,
       excludedDownloadedCount: skippedDownloads,

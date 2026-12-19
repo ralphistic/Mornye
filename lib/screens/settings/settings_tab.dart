@@ -1,3 +1,5 @@
+import 'package:mornye/widgets/ios_status_bar_scroll_target.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' show min;
@@ -162,6 +164,7 @@ class SettingsTab extends ConsumerStatefulWidget {
 }
 
 class _SettingsTabState extends ConsumerState<SettingsTab> {
+  final _settingsScroll = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   AppLocalizations? _cachedLocalizations;
@@ -208,6 +211,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   @override
   void dispose() {
     ShellNavigationService.unregisterSettingsDetailNavigator(this);
+    _settingsScroll.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -497,12 +501,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     if (previous != null && _selected != _profileSelection) {
       final open = _selected == _unlistedSelection
           ? _unlisted
-          : [
-              for (final group in previous) ...group.destinations,
-            ].elementAtOrNull(_selected);
-      final index = [
-        for (final group in groups) ...group.destinations,
-      ].indexWhere((destination) => destination.id == open?.id);
+          : [for (final group in previous) ...group.destinations]
+                .elementAtOrNull(_selected);
+      final index = [for (final group in groups) ...group.destinations]
+          .indexWhere((destination) => destination.id == open?.id);
       if (index >= 0) {
         _selected = index;
         _unlisted = null;
@@ -1063,92 +1065,99 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
             ];
     }
 
-    return MornyeSettingsTheme(
-      child: CustomScrollView(
-        slivers: [
-          if (widget.asPage)
-            AppSliverHeader.page(title: context.l10n.settingsTitle)
-          else
-            AppSliverHeader.tabRoot(
-              title: context.l10n.settingsTitle,
-              alignToContent: true,
+    final scrollView = CustomScrollView(
+      controller: Platform.isIOS ? _settingsScroll : null,
+      slivers: [
+        if (widget.asPage)
+          AppSliverHeader.page(title: context.l10n.settingsTitle)
+        else
+          AppSliverHeader.tabRoot(
+            title: context.l10n.settingsTitle,
+            alignToContent: true,
+          ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.gapLg + wideInset,
+              tokens.gapSm,
+              tokens.gapLg + wideInset,
+              tokens.gapSm,
             ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                tokens.gapLg + wideInset,
-                tokens.gapSm,
-                tokens.gapLg + wideInset,
-                tokens.gapSm,
-              ),
-              child: AppSearchField(
-                controller: _searchController,
-                focusNode: _searchFocusNode,
-                hintText: context.l10n.settingsSearchHint,
-                clearTooltip: context.l10n.dialogClear,
-                samplesBackdrop: false,
-                onChanged: (value) => setState(() => _query = value),
-                onClear: () => setState(() => _query = ''),
-              ),
+            child: AppSearchField(
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              hintText: context.l10n.settingsSearchHint,
+              clearTooltip: context.l10n.dialogClear,
+              samplesBackdrop: false,
+              onChanged: (value) => setState(() => _query = value),
+              onClear: () => setState(() => _query = ''),
             ),
           ),
-          SliverToBoxAdapter(
-            child: Consumer(
-              builder: (context, ref, _) {
-                final profile = ref.watch(userProfileProvider).value;
-                final traits = profileTraitLine(
-                  context,
-                  ref.watch(profileTraitsProvider).value ?? const [],
-                );
-                return SettingsGroup(
-                  margin: margin,
-                  children: [
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 16,
-                      ),
-                      leading: ProfileAvatar(
-                        name: profile?.name ?? '',
-                        photoPath: profile?.photoPath,
-                        size: 64,
-                      ),
-                      title: Text(
-                        profile?.name.isNotEmpty == true
-                            ? profile!.name
-                            : context.l10n.profileSetUp,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      subtitle: traits != null
-                          ? Text(
-                              traits,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            )
-                          : profile?.name.isNotEmpty == true ||
-                                profile?.photoPath?.isNotEmpty == true
-                          ? null
-                          : Text(context.l10n.profileEdit),
-                      trailing: const AppIcon.adaptive(Icons.chevron_right),
-                      onTap: profile == null
-                          ? null
-                          : () => _navigateTo(
-                              context,
-                              ProfileSettingsPage(profile: profile),
-                            ),
+        ),
+        SliverToBoxAdapter(
+          child: Consumer(
+            builder: (context, ref, _) {
+              final profile = ref.watch(userProfileProvider).value;
+              final traits = profileTraitLine(
+                context,
+                ref.watch(profileTraitsProvider).value ?? const [],
+              );
+              return SettingsGroup(
+                margin: margin,
+                children: [
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 16,
                     ),
-                  ],
-                );
-              },
-            ),
+                    leading: ProfileAvatar(
+                      name: profile?.name ?? '',
+                      photoPath: profile?.photoPath,
+                      size: 64,
+                    ),
+                    title: Text(
+                      profile?.name.isNotEmpty == true
+                          ? profile!.name
+                          : context.l10n.profileSetUp,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    subtitle: traits != null
+                        ? Text(
+                            traits,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        : profile?.name.isNotEmpty == true ||
+                              profile?.photoPath?.isNotEmpty == true
+                        ? null
+                        : Text(context.l10n.profileEdit),
+                    trailing: const AppIcon.adaptive(Icons.chevron_right),
+                    onTap: profile == null
+                        ? null
+                        : () => _navigateTo(
+                            context,
+                            ProfileSettingsPage(profile: profile),
+                          ),
+                  ),
+                ],
+              );
+            },
           ),
-          ...body,
-          const NavBarSliverSpacer(),
-          const SliverFillRemaining(hasScrollBody: false, child: SizedBox()),
-        ],
-      ),
+        ),
+        ...body,
+        const NavBarSliverSpacer(),
+        const SliverFillRemaining(hasScrollBody: false, child: SizedBox()),
+      ],
+    );
+    return MornyeSettingsTheme(
+      child: Platform.isIOS
+          ? IosStatusBarScrollTarget(
+              controller: _settingsScroll,
+              child: scrollView,
+            )
+          : scrollView,
     );
   }
 }

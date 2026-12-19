@@ -411,10 +411,15 @@ class _MusicGapless {
     handler._playbackInstance++;
     handler._covers.publish(
       handler
-          ._toMediaItem(next, resolvedSource: _nextIsCopy ? path : null)
+          ._toMediaItem(
+            next,
+            resolvedSource: _nextIsCopy ? path : null,
+            currentTrack: true,
+          )
           .copyWith(duration: _nextDuration),
     );
     handler._becameCurrent(next);
+    handler._warmPlaybackArtwork();
     handler._covers
       ..fetchFor(next)
       ..fetchAhead();
@@ -427,6 +432,10 @@ class _MusicGapless {
           : PlaybackDeckState.playing,
     );
     handler._lastPeriodicPersistAt = DateTime.now();
+    unawaited(
+      handler._refreshIosControlsAfterTransition(reassertAudioSession: true),
+    );
+    handler._watchIosPlaybackProgress(current, next);
     unawaited(handler._persistSession(position: Duration.zero));
     if (!next.isNetwork) {
       unawaited(handler._recoverEmbeddedArtwork(next, current));

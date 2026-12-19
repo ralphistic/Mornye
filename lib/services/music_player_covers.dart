@@ -186,6 +186,8 @@ class _MusicCovers {
     final shared = Uri.file(path);
     final tagSource = CoverStore.songCoverSource(ref);
     MediaItem? covered(MediaItem item, String source, String? reference) {
+      // Do not overwrite verified local FLAC artwork with a late store event.
+      if (DownloadedEmbeddedCoverResolver.isLocalFlac(source)) return null;
       if (ref != reference && source != tagSource) return null;
       // All entries can share the same URI unless the song has its own
       // embedded art, which always takes precedence over an album cover.

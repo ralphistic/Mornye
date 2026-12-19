@@ -526,9 +526,8 @@ class _CollectionItemWidget extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         subtitleOf(context, item),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: colorScheme.onSurfaceVariant),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -695,7 +694,12 @@ class _DownloadedOrRemoteCover extends StatelessWidget {
             filterQuality: FilterQuality.low,
             errorBuilder: (_, _, _) => _fallback(),
           );
-        } else if (remote != null && remote.isNotEmpty) {
+        } else if (remote != null &&
+            remote.isNotEmpty &&
+            (!DownloadedEmbeddedCoverResolver.isLocalFlac(downloadedFilePath) ||
+                DownloadedEmbeddedCoverResolver.hasNoEmbeddedCover(
+                  downloadedFilePath,
+                ))) {
           child = CachedCoverImage(
             imageUrl: remote,
             width: width,
@@ -765,16 +769,14 @@ class _QuickPicksPageViewState extends State<_QuickPicksPageView> {
               Expanded(
                 child: Text(
                   widget.section.title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
               if (isDesktopPlatform && widget.totalPages > 1) ...[
                 AppIconButton(
-                  tooltip: MaterialLocalizations.of(
-                    context,
-                  ).previousPageTooltip,
+                  tooltip: MaterialLocalizations.of(context)
+                      .previousPageTooltip,
                   icon: const AppIcon.adaptive(Icons.chevron_left),
                   onPressed: _currentPage > 0
                       ? () => _pageController.previousPage(
@@ -949,9 +951,8 @@ class _QuickPicksPageViewState extends State<_QuickPicksPageView> {
                     explicit: item.explicit == true,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: widget.colorScheme.onSurface,
-                    ),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: widget.colorScheme.onSurface),
                   ),
                   if (item.artists.isNotEmpty)
                     ClickableArtistName(

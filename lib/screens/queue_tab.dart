@@ -1,6 +1,9 @@
+import 'package:mornye/widgets/ios_status_bar_scroll_target.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' show Random;
+
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:mornye/widgets/open_audio_button.dart';
 import 'package:mornye/utils/logger.dart';
@@ -432,9 +435,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
         (settings.defaultLibraryView == 'last'
             ? settings.historyFilterMode
             : settings.defaultLibraryView);
-    final initialPage = _pageIndexFor(
-      initialFilter,
-    ).clamp(0, _filterModes.length - 1);
+    final initialPage = _pageIndexFor(initialFilter)
+        .clamp(0, _filterModes.length - 1);
     _albumsShowSingles = initialFilter == 'singles';
     final initialMode = _modeForPage(initialPage);
     if (widget.librarySection == null &&
@@ -1010,7 +1012,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
       final colors = Theme.of(context).colorScheme;
       // Mornye on a computer keeps the queue's tools in the page toolbar.
       final desktopList = context.isMornye && isDesktopPlatform;
-      return CustomScrollView(
+      final scrollView = CustomScrollView(
+        controller: _libraryScrollController,
         slivers: [
           AppSliverHeader.page(
             title: context.l10n.libraryDownloads,
@@ -1051,6 +1054,10 @@ class _QueueTabState extends ConsumerState<QueueTab> {
             ),
           const NavBarSliverSpacer(),
         ],
+      );
+      return IosStatusBarScrollTarget(
+        controller: _libraryScrollController,
+        child: scrollView,
       );
     }
 
@@ -1312,9 +1319,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
       );
     }
 
-    final selectionItems = getFilterData(
-      historyFilterMode,
-    ).filteredUnifiedItems;
+    final selectionItems = getFilterData(historyFilterMode)
+        .filteredUnifiedItems;
 
     // The back and search lenses share one backdrop read. The group needs
     // a box around the header slivers. Keep scrolling content out of it, as
@@ -1357,9 +1363,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
           // ScrollConfiguration disables stretch overscroll to fix _StretchController exception
           // This is a known Flutter issue with NestedScrollView + Material 3 stretch indicator
           ScrollConfiguration(
-            behavior: ScrollConfiguration.of(
-              context,
-            ).copyWith(overscroll: false),
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(overscroll: false),
             child: libraryScrollView(
               headerSliverBuilder: (context, innerBoxIsScrolled) => [
                 if (widget.librarySection == null)
@@ -1377,9 +1382,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
                     actions: _buildSongsTableToolbar(
                       context,
                       songs: selectionItems,
-                      totalTrackCount: getFilterData(
-                        historyFilterMode,
-                      ).totalTrackCount,
+                      totalTrackCount: getFilterData(historyFilterMode)
+                          .totalTrackCount,
                       showSearchField: showSearchField,
                     ),
                   )
@@ -1463,9 +1467,8 @@ class _QueueTabState extends ConsumerState<QueueTab> {
                           (context.l10n.libraryGenres, null),
                           (
                             context.l10n.searchPlaylists,
-                            _getVisibleCollectionEntries(
-                                  collectionState,
-                                ).length +
+                            _getVisibleCollectionEntries(collectionState)
+                                    .length +
                                 folderPlaylists.length,
                           ),
                           (context.l10n.libraryFolders, null),
@@ -1597,28 +1600,34 @@ class _QueueTabState extends ConsumerState<QueueTab> {
             .firstOrNull;
         if (anchor != null) _playLibraryItem(anchor, selectionItems);
       },
-      // Keep the padding dependency off QueueTab. It would otherwise stay
-      // subscribed even after selection ends and rebuild every visible row.
-      child: Builder(
-        builder: (context) {
-          if (!_isSelectionMode && !_isPlaylistSelectionMode) return page;
-          final bottomPadding = MediaQuery.paddingOf(context).bottom;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!context.mounted) return;
-            if (_isSelectionMode) {
-              _syncSelectionOverlay(
-                items: selectionItems,
-                bottomPadding: bottomPadding,
-              );
-            } else if (_isPlaylistSelectionMode) {
-              _syncPlaylistSelectionOverlay(
-                playlists: collectionState.playlists,
-                bottomPadding: bottomPadding,
-              );
-            }
-          });
-          return page;
-        },
+      child: IosStatusBarScrollTarget(
+        controller: _libraryScrollController,
+        hasMoreScrollOffset: () =>
+            _libraryScrollKey.currentState?.innerController.positions.any(
+              (position) => position.pixels > position.minScrollExtent,
+            ) ??
+            false,
+        child: Builder(
+          builder: (context) {
+            if (!_isSelectionMode && !_isPlaylistSelectionMode) return page;
+            final bottomPadding = MediaQuery.paddingOf(context).bottom;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) return;
+              if (_isSelectionMode) {
+                _syncSelectionOverlay(
+                  items: selectionItems,
+                  bottomPadding: bottomPadding,
+                );
+              } else if (_isPlaylistSelectionMode) {
+                _syncPlaylistSelectionOverlay(
+                  playlists: collectionState.playlists,
+                  bottomPadding: bottomPadding,
+                );
+              }
+            });
+            return page;
+          },
+        ),
       ),
     );
   }

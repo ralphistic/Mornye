@@ -37,6 +37,37 @@ void main() {
     return source.path;
   }
 
+  Future<void> writeNativeFlacFixture(String path, List<int> picture) async {
+    List<int> be32(int value) => [
+      (value >> 24) & 0xff,
+      (value >> 16) & 0xff,
+      (value >> 8) & 0xff,
+      value & 0xff,
+    ];
+    final block = [
+      ...be32(3),
+      ...be32(10),
+      ...ascii.encode('image/jpeg'),
+      ...be32(0),
+      ...List<int>.filled(16, 0),
+      ...be32(picture.length),
+      ...picture,
+    ];
+    await File(path).writeAsBytes([
+      ...ascii.encode('fLaC'),
+      0,
+      0,
+      0,
+      34,
+      ...List<int>.filled(34, 0),
+      0x86,
+      ...be32(block.length).skip(1),
+      ...block,
+      0xff,
+      0xf8,
+    ]);
+  }
+
   tearDown(() async {
     await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting(
       preservePersistentFiles: false,
@@ -91,6 +122,19 @@ void main() {
       var extractions = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
+              expect(request['operation'], 'hash_file');
+              return {
+                'sha256':
+                    (await sha256
+                            .bind(File(request['path'] as String).openRead())
+                            .first)
+                        .toString(),
+              };
+            }
             if (call.method == 'getSafFileModTimes') {
               return jsonEncode({source: 1234});
             }
@@ -138,6 +182,19 @@ void main() {
       var extractions = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
+              expect(request['operation'], 'hash_file');
+              return {
+                'sha256':
+                    (await sha256
+                            .bind(File(request['path'] as String).openRead())
+                            .first)
+                        .toString(),
+              };
+            }
             expect(call.method, 'extractCoverToFile');
             extractions++;
             if (extractions == 1) {
@@ -186,9 +243,9 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
             if (call.method == 'runNativeDataJob') {
-              final request =
-                  jsonDecode((call.arguments as Map)['request_json'] as String)
-                      as Map;
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
               expect(request['operation'], 'hash_file');
               expect(await File(request['path'] as String).readAsBytes(), [
                 7,
@@ -248,9 +305,9 @@ void main() {
           .setMockMethodCallHandler(backendChannel, (call) async {
             if (call.method == 'getSafFileModTimes') return jsonEncode({});
             if (call.method == 'runNativeDataJob') {
-              final request =
-                  jsonDecode((call.arguments as Map)['request_json'] as String)
-                      as Map;
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
               expect(request['operation'], 'hash_file');
               final bytes = await File(request['path'] as String).readAsBytes();
               return {'sha256': sha256.convert(bytes).toString()};
@@ -291,12 +348,24 @@ void main() {
       final changed = Completer<void>();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
+              expect(request['operation'], 'hash_file');
+              return {
+                'sha256':
+                    (await sha256
+                            .bind(File(request['path'] as String).openRead())
+                            .first)
+                        .toString(),
+              };
+            }
             expect(call.method, 'extractCoverToFile');
             extractionCalls++;
             final arguments = call.arguments as Map<Object?, Object?>;
-            await File(
-              arguments['output_path']! as String,
-            ).writeAsBytes(const [4, 5, 6]);
+            await File(arguments['output_path']! as String)
+                .writeAsBytes(const [4, 5, 6]);
             return jsonEncode({'success': true});
           });
 
@@ -326,13 +395,25 @@ void main() {
     var callbacks = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
           expect(call.method, 'extractCoverToFile');
           extractionCalls++;
           final arguments = call.arguments as Map<Object?, Object?>;
           await Future<void>.delayed(const Duration(milliseconds: 20));
-          await File(
-            arguments['output_path']! as String,
-          ).writeAsBytes(const [7, 8, 9]);
+          await File(arguments['output_path']! as String)
+              .writeAsBytes(const [7, 8, 9]);
           return jsonEncode({'success': true});
         });
 
@@ -378,6 +459,19 @@ void main() {
 
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
+              expect(request['operation'], 'hash_file');
+              return {
+                'sha256':
+                    (await sha256
+                            .bind(File(request['path'] as String).openRead())
+                            .first)
+                        .toString(),
+              };
+            }
             expect(call.method, 'extractCoverToFile');
             calls++;
             active++;
@@ -388,9 +482,8 @@ void main() {
             try {
               await release.future;
               final arguments = call.arguments as Map<Object?, Object?>;
-              await File(
-                arguments['output_path']! as String,
-              ).writeAsBytes(const [13, 14, 15]);
+              await File(arguments['output_path']! as String)
+                  .writeAsBytes(const [13, 14, 15]);
               return jsonEncode({'success': true});
             } finally {
               active--;
@@ -423,160 +516,188 @@ void main() {
     },
   );
 
-  test(
-    'cached SAF previews batch validation and throttle repeated hits',
-    () async {
-      var now = DateTime.utc(2026);
-      DownloadedEmbeddedCoverResolver.setValidationClockForTesting(() => now);
-      final paths = List.generate(
-        18,
-        (index) => 'content://covers/document/$index',
+  test('cached SAF previews batch validation and throttle repeated hits', () async {
+    var now = DateTime.utc(2026);
+    DownloadedEmbeddedCoverResolver.setValidationClockForTesting(() => now);
+    final paths = List.generate(
+      18,
+      (index) => 'content://covers/document/$index',
+    );
+    final batches = <List<String>>[];
+    var extractions = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
+          final args = call.arguments as Map;
+          if (call.method == 'getSafFileModTimes') {
+            final uris = (jsonDecode(args['uris'] as String) as List)
+                .cast<String>();
+            batches.add(uris);
+            return jsonEncode({for (final path in uris) path: 1234});
+          }
+          expect(call.method, 'extractCoverToFile');
+          extractions++;
+          await File(args['output_path'] as String).writeAsBytes([1, 2, 3]);
+          return jsonEncode({'success': true});
+        });
+    for (final path in paths) {
+      expect(
+        await DownloadedEmbeddedCoverResolver.resolveOrExtract(path),
+        isNotNull,
       );
-      final batches = <List<String>>[];
-      var extractions = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(backendChannel, (call) async {
-            final args = call.arguments as Map;
-            if (call.method == 'getSafFileModTimes') {
-              final uris = (jsonDecode(args['uris'] as String) as List)
-                  .cast<String>();
-              batches.add(uris);
-              return jsonEncode({for (final path in uris) path: 1234});
-            }
-            expect(call.method, 'extractCoverToFile');
-            extractions++;
-            await File(args['output_path'] as String).writeAsBytes([1, 2, 3]);
-            return jsonEncode({'success': true});
-          });
-      for (final path in paths) {
-        expect(
-          await DownloadedEmbeddedCoverResolver.resolveOrExtract(path),
-          isNotNull,
-        );
-      }
-      batches.clear();
-      for (final path in paths) {
-        DownloadedEmbeddedCoverResolver.resolve(path);
-        DownloadedEmbeddedCoverResolver.resolve(path);
-      }
-      await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
-      expect(batches.map((batch) => batch.length), [8, 8, 2]);
-      expect(batches.expand((batch) => batch).toSet(), paths.toSet());
-      for (final path in paths) {
-        DownloadedEmbeddedCoverResolver.resolve(path);
-      }
-      await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
-      expect(batches.length, 3);
-      now = now.add(const Duration(seconds: 5));
-      for (final path in paths) {
-        DownloadedEmbeddedCoverResolver.resolve(path);
-      }
-      await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
-      expect(batches.length, 6);
-      expect(extractions, paths.length);
-      // Explicit edits bypass the interval, even immediately after validation.
-      await DownloadedEmbeddedCoverResolver.scheduleRefreshForPath(
-        paths.first,
-        force: true,
-      );
-      await DownloadedEmbeddedCoverResolver.resolveOrExtract(paths.first);
-      expect(extractions, paths.length + 1);
-    },
-  );
-
-  test(
-    'validation shares callbacks and detects external changes after interval',
-    () async {
-      var now = DateTime.utc(2026);
-      DownloadedEmbeddedCoverResolver.setValidationClockForTesting(() => now);
-      const path = 'content://covers/document/external';
-      var modTime = 1234;
-      var extractions = 0;
-      var modTimeCalls = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(backendChannel, (call) async {
-            if (call.method == 'getSafFileModTimes') {
-              modTimeCalls++;
-              return jsonEncode({path: modTime});
-            }
-            expect(call.method, 'extractCoverToFile');
-            extractions++;
-            await File(
-              (call.arguments as Map)['output_path'] as String,
-            ).writeAsBytes([1, 2, 3]);
-            return jsonEncode({'success': true});
-          });
-      await DownloadedEmbeddedCoverResolver.resolveOrExtract(path);
+    }
+    batches.clear();
+    for (final path in paths) {
       DownloadedEmbeddedCoverResolver.resolve(path);
-      await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
-      modTime = 5678;
       DownloadedEmbeddedCoverResolver.resolve(path);
-      await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
-      expect(extractions, 1);
-      expect(modTimeCalls, 2);
-      now = now.add(const Duration(seconds: 5));
-      var firstNotified = 0;
-      var secondNotified = 0;
-      DownloadedEmbeddedCoverResolver.resolve(
-        path,
-        onChanged: () => firstNotified++,
-      );
-      DownloadedEmbeddedCoverResolver.resolve(
-        path,
-        onChanged: () => secondNotified++,
-      );
-      await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
-      expect(extractions, 2);
-      expect(firstNotified, 1);
-      expect(secondNotified, 1);
-    },
-  );
+    }
+    await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
+    expect(batches.map((batch) => batch.length), [8, 8, 2]);
+    expect(batches.expand((batch) => batch).toSet(), paths.toSet());
+    for (final path in paths) {
+      DownloadedEmbeddedCoverResolver.resolve(path);
+    }
+    await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
+    expect(batches.length, 3);
+    now = now.add(const Duration(seconds: 5));
+    for (final path in paths) {
+      DownloadedEmbeddedCoverResolver.resolve(path);
+    }
+    await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
+    expect(batches.length, 6);
+    expect(extractions, paths.length);
+    // Explicit edits bypass the interval, even immediately after validation.
+    await DownloadedEmbeddedCoverResolver.scheduleRefreshForPath(
+      paths.first,
+      force: true,
+    );
+    await DownloadedEmbeddedCoverResolver.resolveOrExtract(paths.first);
+    expect(extractions, paths.length + 1);
+  });
 
-  test(
-    'invalidation during a pending validation cannot restore stale artwork',
-    () async {
-      const path = 'content://covers/document/invalidation';
-      final entered = Completer<void>();
-      final release = Completer<void>();
-      addTearDown(() {
-        if (!release.isCompleted) release.complete();
-      });
-      var modTimeCalls = 0;
-      var extractions = 0;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(backendChannel, (call) async {
-            if (call.method == 'getSafFileModTimes') {
-              if (++modTimeCalls == 2) {
-                entered.complete();
-                await release.future;
-                return jsonEncode({path: 5678});
-              }
-              return jsonEncode({path: 1234});
+  test('validation shares callbacks and detects external changes after interval', () async {
+    var now = DateTime.utc(2026);
+    DownloadedEmbeddedCoverResolver.setValidationClockForTesting(() => now);
+    const path = 'content://covers/document/external';
+    var modTime = 1234;
+    var extractions = 0;
+    var modTimeCalls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
+          if (call.method == 'getSafFileModTimes') {
+            modTimeCalls++;
+            return jsonEncode({path: modTime});
+          }
+          expect(call.method, 'extractCoverToFile');
+          extractions++;
+          await File((call.arguments as Map)['output_path'] as String)
+              .writeAsBytes([1, 2, 3]);
+          return jsonEncode({'success': true});
+        });
+    await DownloadedEmbeddedCoverResolver.resolveOrExtract(path);
+    DownloadedEmbeddedCoverResolver.resolve(path);
+    await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
+    modTime = 5678;
+    DownloadedEmbeddedCoverResolver.resolve(path);
+    await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
+    expect(extractions, 1);
+    expect(modTimeCalls, 2);
+    now = now.add(const Duration(seconds: 5));
+    var firstNotified = 0;
+    var secondNotified = 0;
+    DownloadedEmbeddedCoverResolver.resolve(
+      path,
+      onChanged: () => firstNotified++,
+    );
+    DownloadedEmbeddedCoverResolver.resolve(
+      path,
+      onChanged: () => secondNotified++,
+    );
+    await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
+    expect(extractions, 2);
+    expect(firstNotified, 1);
+    expect(secondNotified, 1);
+  });
+
+  test('invalidation during a pending validation cannot restore stale artwork', () async {
+    const path = 'content://covers/document/invalidation';
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
+    var modTimeCalls = 0;
+    var extractions = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
+          if (call.method == 'getSafFileModTimes') {
+            if (++modTimeCalls == 2) {
+              entered.complete();
+              await release.future;
+              return jsonEncode({path: 5678});
             }
-            expect(call.method, 'extractCoverToFile');
-            extractions++;
-            await File(
-              (call.arguments as Map)['output_path'] as String,
-            ).writeAsBytes([1, 2, 3]);
-            return jsonEncode({'success': true});
-          });
-      final preview = await DownloadedEmbeddedCoverResolver.resolveOrExtract(
-        path,
-      );
-      var notified = false;
-      DownloadedEmbeddedCoverResolver.resolve(
-        path,
-        onChanged: () => notified = true,
-      );
-      await entered.future.timeout(const Duration(seconds: 2));
-      await DownloadedEmbeddedCoverResolver.invalidate(path);
-      release.complete();
-      await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
-      expect(extractions, 1);
-      expect(notified, isFalse);
-      expect(await File(preview!).exists(), isFalse);
-    },
-  );
+            return jsonEncode({path: 1234});
+          }
+          expect(call.method, 'extractCoverToFile');
+          extractions++;
+          await File((call.arguments as Map)['output_path'] as String)
+              .writeAsBytes([1, 2, 3]);
+          return jsonEncode({'success': true});
+        });
+    final preview = await DownloadedEmbeddedCoverResolver.resolveOrExtract(
+      path,
+    );
+    var notified = false;
+    DownloadedEmbeddedCoverResolver.resolve(
+      path,
+      onChanged: () => notified = true,
+    );
+    await entered.future.timeout(const Duration(seconds: 2));
+    await DownloadedEmbeddedCoverResolver.invalidate(path);
+    release.complete();
+    await DownloadedEmbeddedCoverResolver.waitForPreviewValidationForTesting();
+    expect(extractions, 1);
+    expect(notified, isFalse);
+    expect(await File(preview!).exists(), isFalse);
+  });
 
   test('foreground extraction is promoted ahead of background jobs', () async {
     final paths = await Future.wait([
@@ -597,6 +718,19 @@ void main() {
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
           expect(call.method, 'extractCoverToFile');
           final arguments = call.arguments as Map<Object?, Object?>;
           final audioPath = arguments['audio_path']! as String;
@@ -613,9 +747,8 @@ void main() {
           } else if (callIndex == 1) {
             await releaseSecond.future;
           }
-          await File(
-            arguments['output_path']! as String,
-          ).writeAsBytes(const [16, 17, 18]);
+          await File(arguments['output_path']! as String)
+              .writeAsBytes(const [16, 17, 18]);
           return jsonEncode({'success': true});
         });
 
@@ -651,13 +784,25 @@ void main() {
     var extractionCalls = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
           expect(call.method, 'extractCoverToFile');
           extractionCalls++;
           if (extractionCalls == 1) {
             final arguments = call.arguments as Map<Object?, Object?>;
-            await File(
-              arguments['output_path']! as String,
-            ).writeAsBytes(const [10, 11, 12]);
+            await File(arguments['output_path']! as String)
+                .writeAsBytes(const [10, 11, 12]);
             return jsonEncode({'success': true});
           }
           return jsonEncode({'error': 'embedded cover not found'});
@@ -694,15 +839,28 @@ void main() {
     'persistent preview survives memory reset and revalidates source changes',
     () async {
       final sourcePath = await createAudioFixture('persistent-restart');
+      await writeNativeFlacFixture(sourcePath, [1, 20, 21]);
       var extractionCalls = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
+              expect(request['operation'], 'hash_file');
+              return {
+                'sha256':
+                    (await sha256
+                            .bind(File(request['path'] as String).openRead())
+                            .first)
+                        .toString(),
+              };
+            }
             expect(call.method, 'extractCoverToFile');
             extractionCalls++;
             final arguments = call.arguments as Map<Object?, Object?>;
-            await File(
-              arguments['output_path']! as String,
-            ).writeAsBytes([extractionCalls, 20, 21]);
+            await File(arguments['output_path']! as String)
+                .writeAsBytes([extractionCalls, 20, 21]);
             return jsonEncode({'success': true});
           });
 
@@ -723,10 +881,9 @@ void main() {
       expect(reused, first);
       expect(extractionCalls, 1);
 
-      await File(sourcePath).writeAsBytes(const [9, 8, 7, 6, 5]);
-      await File(
-        sourcePath,
-      ).setLastModified(DateTime.now().add(const Duration(seconds: 2)));
+      await writeNativeFlacFixture(sourcePath, [2, 20, 21]);
+      await File(sourcePath)
+          .setLastModified(DateTime.now().add(const Duration(seconds: 2)));
       await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
 
       final refreshed = await DownloadedEmbeddedCoverResolver.resolveOrExtract(
@@ -740,16 +897,127 @@ void main() {
     },
   );
 
+  test(
+    'native FLAC reuses verified previews on restart and same-content rescan',
+    () async {
+      final source = await createAudioFixture('verified-flac');
+      var picture = <int>[11, 22, 33];
+      await writeNativeFlacFixture(source, picture);
+      final timestamp = await File(source).lastModified();
+      final originalLength = await File(source).length();
+      var extractions = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
+              return {
+                'sha256':
+                    (await sha256
+                            .bind(File(request['path'] as String).openRead())
+                            .first)
+                        .toString(),
+              };
+            }
+            expect(call.method, 'extractCoverToFile');
+            extractions++;
+            await File((call.arguments as Map)['output_path'] as String)
+                .writeAsBytes(picture);
+            return jsonEncode({'success': true});
+          });
+
+      final first = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
+        source,
+      ))!;
+      expect(extractions, 1);
+      expect(await File(first).readAsBytes(), picture);
+
+      await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
+      expect(
+        await DownloadedEmbeddedCoverResolver.resolveOrExtract(source),
+        first,
+      );
+      expect(extractions, 1, reason: 'unchanged FLAC must not be re-extracted');
+
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+        preserveVerifiedFlacPreviews: true,
+      );
+      expect(
+        await DownloadedEmbeddedCoverResolver.resolveOrExtract(source),
+        first,
+      );
+      expect(extractions, 1, reason: 'unchanged FLAC survives full rescan');
+
+      // Same length AND preserved modification time cannot fool the key.
+      picture = <int>[44, 55, 66];
+      await writeNativeFlacFixture(source, picture);
+      await File(source).setLastModified(timestamp);
+      expect(await File(source).length(), originalLength);
+      expect(await File(source).lastModified(), timestamp);
+
+      await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
+      final changed = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
+        source,
+      ))!;
+      expect(extractions, 2);
+      expect(changed, isNot(first));
+      expect(await File(changed).readAsBytes(), picture);
+      expect(await File(first).exists(), isFalse);
+
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+        preserveVerifiedFlacPreviews: true,
+      );
+      expect(
+        await DownloadedEmbeddedCoverResolver.resolveOrExtract(source),
+        changed,
+      );
+      expect(extractions, 2);
+
+      // A same-timestamp edit followed by a full scan must also refresh.
+      picture = <int>[77, 88, 99];
+      await writeNativeFlacFixture(source, picture);
+      await File(source).setLastModified(timestamp);
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache(
+        preserveVerifiedFlacPreviews: true,
+      );
+      final rescanned = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
+        source,
+      ))!;
+      expect(rescanned, isNot(changed));
+      expect(await File(rescanned).readAsBytes(), picture);
+      expect(extractions, 3);
+
+      // Manual Clear Cache must still remove the content-verified entries.
+      await DownloadedEmbeddedCoverResolver.clearPersistentCache();
+      expect(await persistentCacheDirectory.list().toList(), isEmpty);
+      await DownloadedEmbeddedCoverResolver.resolveOrExtract(source);
+      expect(extractions, 4);
+    },
+  );
+
   test('legacy NUL-prefixed JPEG previews are re-extracted', () async {
     final sourcePath = await createAudioFixture('legacy-padded-cover');
     var extractions = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
           expect(call.method, 'extractCoverToFile');
           extractions++;
-          await File(
-            (call.arguments as Map)['output_path'] as String,
-          ).writeAsBytes([0xff, 0xd8, 0xff, 0xe0]);
+          await File((call.arguments as Map)['output_path'] as String)
+              .writeAsBytes([0xff, 0xd8, 0xff, 0xe0]);
           return jsonEncode({'success': true});
         });
     final preview = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
@@ -770,21 +1038,33 @@ void main() {
     var extractions = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
           if (call.method == 'getSafFileModTimes') {
             return jsonEncode({source: 1234});
           }
           expect(call.method, 'extractCoverToFile');
           extractions++;
-          await File(
-            (call.arguments as Map)['output_path'] as String,
-          ).writeAsBytes([1, 2, 3]);
+          await File((call.arguments as Map)['output_path'] as String)
+              .writeAsBytes([1, 2, 3]);
           return jsonEncode({'success': true});
         });
     final preview = (await DownloadedEmbeddedCoverResolver.resolveOrExtract(
       source,
     ))!;
     await DownloadedEmbeddedCoverResolver.resetMemoryStateForTesting();
-    final legacy = preview.replaceFirst('v2_', 'v1_');
+    final legacy = preview.replaceFirst('v4_', 'v2_');
     expect(legacy, isNot(preview));
     await File(preview).rename(legacy);
     await File('$preview.source').rename('$legacy.source');
@@ -804,10 +1084,22 @@ void main() {
     final sourcePath = await createAudioFixture('persistent-invalidate');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
           final arguments = call.arguments as Map<Object?, Object?>;
-          await File(
-            arguments['output_path']! as String,
-          ).writeAsBytes(const [22, 23, 24]);
+          await File(arguments['output_path']! as String)
+              .writeAsBytes(const [22, 23, 24]);
           return jsonEncode({'success': true});
         });
 
@@ -833,10 +1125,22 @@ void main() {
     ]);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(backendChannel, (call) async {
+          if (call.method == 'runNativeDataJob') {
+            final request = jsonDecode(
+              (call.arguments as Map)['request_json'] as String,
+            ) as Map;
+            expect(request['operation'], 'hash_file');
+            return {
+              'sha256':
+                  (await sha256
+                          .bind(File(request['path'] as String).openRead())
+                          .first)
+                      .toString(),
+            };
+          }
           final arguments = call.arguments as Map<Object?, Object?>;
-          await File(
-            arguments['output_path']! as String,
-          ).writeAsBytes(const [25, 26, 27, 28]);
+          await File(arguments['output_path']! as String)
+              .writeAsBytes(const [25, 26, 27, 28]);
           return jsonEncode({'success': true});
         });
 
@@ -886,12 +1190,24 @@ void main() {
       });
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(backendChannel, (call) async {
+            if (call.method == 'runNativeDataJob') {
+              final request = jsonDecode(
+                (call.arguments as Map)['request_json'] as String,
+              ) as Map;
+              expect(request['operation'], 'hash_file');
+              return {
+                'sha256':
+                    (await sha256
+                            .bind(File(request['path'] as String).openRead())
+                            .first)
+                        .toString(),
+              };
+            }
             if (!started.isCompleted) started.complete();
             await release.future;
             final arguments = call.arguments as Map<Object?, Object?>;
-            await File(
-              arguments['output_path']! as String,
-            ).writeAsBytes(const [29, 30, 31]);
+            await File(arguments['output_path']! as String)
+                .writeAsBytes(const [29, 30, 31]);
             return jsonEncode({'success': true});
           });
 
@@ -915,12 +1231,10 @@ void main() {
   );
 
   test('metadata cover pipeline enforces shared resolver ownership', () {
-    final coverSource = File(
-      'lib/screens/track_metadata_screen_cover.dart',
-    ).readAsStringSync();
-    final headerSource = File(
-      'lib/screens/track_metadata_header.dart',
-    ).readAsStringSync();
+    final coverSource = File('lib/screens/track_metadata_screen_cover.dart')
+        .readAsStringSync();
+    final headerSource = File('lib/screens/track_metadata_header.dart')
+        .readAsStringSync();
 
     expect(
       coverSource,

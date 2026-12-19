@@ -199,16 +199,18 @@ class PlayableMedia {
     String? unknownArtist,
     CoverStore? covers,
     int? playbackInstance,
+    bool suppressArtwork = false,
   }) {
     final reference = coverReference;
-    final stored = resolvedArtwork == null
-        ? (covers ?? musicPlayerRuntime.dependencies.coverStore).songCover(
+    final stored = suppressArtwork || resolvedArtwork != null
+        ? null
+        : (covers ?? musicPlayerRuntime.dependencies.coverStore).songCover(
             source,
             reference,
-          )
-        : null;
-    final artwork =
-        resolvedArtwork ?? (CoverStore.fetches(artUri) ? null : artUri);
+          );
+    final artwork = suppressArtwork
+        ? null
+        : resolvedArtwork ?? (CoverStore.fetches(artUri) ? null : artUri);
     return MediaItem(
       id: id,
       title: title.isEmpty

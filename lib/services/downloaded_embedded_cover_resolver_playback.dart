@@ -109,8 +109,9 @@ class PlaybackArtworkCache {
     _filePending[source] = future;
     unawaited(
       future.then((_) {
-        if (identical(_filePending[source], future))
+        if (identical(_filePending[source], future)) {
           _filePending.remove(source);
+        }
         if (identical(_fileTokens[source], token)) _fileTokens.remove(source);
       }),
     );
@@ -144,8 +145,9 @@ class PlaybackArtworkCache {
         verifyExistingFlac: true,
         isForeground: true,
       );
-      if (!active() || path == null || _signature(source) != signature)
+      if (!active() || path == null || _signature(source) != signature) {
         return null;
+      }
       final fingerprint =
           await DownloadedEmbeddedCoverResolver._nativeFlacMetadataFingerprint(
             source,
@@ -225,8 +227,9 @@ class PlaybackArtworkCache {
     try {
       final signature = _signature(source);
       final path = await prepareFile(source);
-      if (!active() || path == null || _signature(source) != signature)
+      if (!active() || path == null || _signature(source) != signature) {
         return null;
+      }
       if (signature == null || readyFilePath(source) != path) return path;
       final bytes = await File(path).readAsBytes();
       if (!active() || _signature(source) != signature) return null;

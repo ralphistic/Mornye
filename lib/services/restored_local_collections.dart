@@ -135,8 +135,9 @@ class RestoredLocalTrackIndex {
   Track? match(RestoredLocalTrack saved) {
     final old = saved.track;
     final exact = _byId[old.id];
-    if (exact != null)
+    if (exact != null) {
       return UnifiedLibraryItem.fromLocalLibrary(exact).toTrack();
+    }
 
     LocalLibraryItem? matched;
     final relative = saved.relativePath;
@@ -190,15 +191,17 @@ Iterable<Map<Object?, Object?>> restoredCollectionEntries(
 ) sync* {
   for (final kind in ['wishlist', 'loved']) {
     final entries = collections[kind];
-    if (entries is List<Object?>)
+    if (entries is List<Object?>) {
       yield* entries.whereType<Map<Object?, Object?>>();
+    }
   }
   final playlists = collections['playlists'];
   if (playlists is List<Object?>) {
     for (final playlist in playlists.whereType<Map<Object?, Object?>>()) {
       final entries = playlist['tracks'];
-      if (entries is List<Object?>)
+      if (entries is List<Object?>) {
         yield* entries.whereType<Map<Object?, Object?>>();
+      }
     }
   }
 }
@@ -280,8 +283,9 @@ RestoredCollectionPlan planRestoredCollections(
   final result = Map<String, dynamic>.from(collections);
   for (final kind in ['wishlist', 'loved']) {
     final entries = result[kind];
-    if (entries is List<Object?>)
+    if (entries is List<Object?>) {
       result[kind] = rewrite(entries, playlist: false);
+    }
   }
   final playlists = result['playlists'];
   if (playlists is List<Object?>) {

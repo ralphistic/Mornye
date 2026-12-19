@@ -428,8 +428,9 @@ class SongListArtworkCache {
             final bytes = await frame.image.toByteData(
               format: ui.ImageByteFormat.png,
             );
-            if (bytes == null)
+            if (bytes == null) {
               throw StateError('Unable to encode song artwork');
+            }
             return bytes.buffer.asUint8List(
               bytes.offsetInBytes,
               bytes.lengthInBytes,
@@ -513,14 +514,16 @@ class SongListArtworkCache {
             final thumbnail = File(p.join(directory.path, name));
             if (await thumbnail.exists()) {
               final length = await thumbnail.length();
-              if (_entries.containsKey(source) || _pending.containsKey(source))
+              if (_entries.containsKey(source) || _pending.containsKey(source)) {
                 continue;
+              }
               await thumbnail.delete();
               totalBytes -= length;
             }
           }
-          if (_entries.containsKey(source) || _pending.containsKey(source))
+          if (_entries.containsKey(source) || _pending.containsKey(source)) {
             continue;
+          }
           await index.delete();
           count--;
           totalBytes -= stat.size;

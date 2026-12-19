@@ -99,8 +99,9 @@ class _LocalLibraryArtworkBuilderState
         ? null
         : coverFilePath(candidate) ?? candidate;
     final path = _coverPath;
-    if (path == null || _isRecentlyVerified(path) || isHttpCoverUrl(path))
+    if (path == null || _isRecentlyVerified(path) || isHttpCoverUrl(path)) {
       return;
+    }
     // Album rows often mount together. Share just the scan check so each
     // song still resolves its own embedded artwork when the thumbnail is gone.
     final check = _pendingChecks.putIfAbsent(path, () => _available(path));

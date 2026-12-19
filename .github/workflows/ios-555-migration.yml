@@ -131,6 +131,7 @@ jobs:
           python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert p["UIFileSharingEnabled"] is True; assert p["LSSupportsOpeningDocumentsInPlace"] is True; print("File Sharing and opening in place enabled")' "$app/Info.plist"
           mkdir -p build/ios/ipa/Payload
           ditto "$app" build/ios/ipa/Payload/Runner.app
+          cp docs/IOS_555_MIGRATION.md build/ios/ipa/MIGRATION.md
           cd build/ios/ipa
           zip -qry Mornye-v5.5.5-build184-unsigned.ipa Payload
           unzip -tq Mornye-v5.5.5-build184-unsigned.ipa
@@ -144,4 +145,4 @@ jobs:
           path: |
             build/ios/ipa/Mornye-v5.5.5-build184-unsigned.ipa
             build/ios/ipa/SHA256SUMS.txt
-            docs/IOS_555_MIGRATION.md
+            build/ios/ipa/MIGRATION.md

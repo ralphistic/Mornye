@@ -354,6 +354,34 @@ void main() {
     },
   );
 
+  test(
+    'throwing encoding probe falls back to native TEXT binding',
+    () async {
+      final watched = _Watched(
+        db,
+        missingEncodingPragma: true,
+        throwOnEncodingProbe: true,
+      );
+      final songs = [_song(0), _song(1)];
+      final expected = _legacyJson(songs);
+      await AppStateDatabase.writePlaybackSession(
+        watched,
+        mediaJson: utf8.encode(expected),
+        index: 1,
+        positionMs: 27001,
+        shuffle: false,
+        repeatMode: 'all',
+      );
+      final row = await _storedRow(db);
+      expect(row['type'], 'text');
+      expect(row['media_json'], expected);
+      expect(row['position_ms'], 27001);
+      expect(watched.encodingPragmas, 0);
+      expect(watched.lastInsertArguments?.first, isA<String>());
+      expect((await store.getPlaybackSession())?['positionMs'], 27001);
+    },
+  );
+
   test('a session over 2 MB reads back whole in pieces', () async {
     final songs = [
       for (var i = 0; i < 10000; i++)
@@ -493,11 +521,13 @@ class _Watched implements Database {
     this._db, {
     this.missingEncodingPragma = false,
     this.missingEncodingProbe = false,
+    this.throwOnEncodingProbe = false,
   });
 
   final Database _db;
   final bool missingEncodingPragma;
   final bool missingEncodingProbe;
+  final bool throwOnEncodingProbe;
   int largest = 0;
   int pieces = 0;
   int encodingPragmas = 0;
@@ -516,6 +546,9 @@ class _Watched implements Database {
     if (sql.trim().toLowerCase() == 'pragma encoding') {
       encodingPragmas++;
       if (missingEncodingPragma) return const [];
+    }
+    if (throwOnEncodingProbe && sql.contains('AS sample')) {
+      throw StateError('encoding probe unavailable');
     }
     if (missingEncodingProbe && sql.contains('AS sample')) {
       return const [];

@@ -620,8 +620,9 @@ class MusicPlayerHandler extends BaseAudioHandler
       playbackInstance: _playbackInstance,
       suppressArtwork: prepares && ready == null,
     );
-    if (media.kind.isLive && item.duration != null)
+    if (media.kind.isLive && item.duration != null) {
       return item.copyWith(duration: null);
+    }
     return prepares
         ? item.copyWith(
             extras: {
@@ -2381,8 +2382,9 @@ class MusicPlayerHandler extends BaseAudioHandler
     // During restore/source preparation the engine may report a stale zero (or
     // the previous source). The broadcast position already represents the
     // intended start point for the current queue item.
-    if (!_sourceReady)
+    if (!_sourceReady) {
       return _pendingRestorePosition ?? playbackState.value.position;
+    }
     try {
       final position = await _player.getCurrentPosition();
       if (position != null) return position;
@@ -4113,8 +4115,9 @@ class MusicPlayerHandler extends BaseAudioHandler
         !media.kind.isSong ||
         media.isNetwork ||
         isCueVirtualPath(media.source) ||
-        _disposed)
+        _disposed) {
       return;
+    }
     if (_iosStallRecoverySource != media.source) {
       _iosStallRecoverySource = media.source;
       _iosStallRecoveries = 0;

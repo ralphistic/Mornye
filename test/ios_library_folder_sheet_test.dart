@@ -99,6 +99,23 @@ void main() {
     expect(failure, isNull);
   });
 
+  for (final mornye in [false, true]) {
+    testWidgets('Files waits for the choice route to exit (Mornye=$mornye)', (
+      tester,
+    ) async {
+      await openSheet(tester, mornye: mornye);
+      await tester.tap(find.text('Choose from Files'));
+      await tester.pump();
+      expect(find.text('Choose from Files'), findsOneWidget);
+      expect(calls, isEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose from Files'), findsNothing);
+      expect(calls, ['pickIosDirectory']);
+      expect(selection?.bookmark, 'granted-folder-bookmark');
+      expect(failure, isNull);
+    });
+  }
+
   testWidgets('dismissing the choice does not select or create a folder', (
     tester,
   ) async {

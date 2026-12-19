@@ -10,6 +10,7 @@ enum _LibraryFolderLocation { documents, files }
 Future<IosPickedDirectory?> showIosLibraryFolderSheet(
   BuildContext context,
 ) async {
+  ModalRoute<_LibraryFolderLocation>? choiceRoute;
   final location = await showAppModalBottomSheet<_LibraryFolderLocation>(
     context: context,
     useRootNavigator: true,
@@ -32,8 +33,10 @@ Future<IosPickedDirectory?> showIosLibraryFolderSheet(
                   leading: const Icon(Icons.folder_open_outlined),
                   title: Text(context.l10n.setupChooseFromFiles),
                   subtitle: Text(context.l10n.setupChooseFromFilesSubtitle),
-                  onTap: () =>
-                      Navigator.pop(context, _LibraryFolderLocation.files),
+                  onTap: () {
+                    choiceRoute = ModalRoute.of<_LibraryFolderLocation>(context);
+                    Navigator.pop(context, _LibraryFolderLocation.files);
+                  },
                 ),
               ],
             ),
@@ -45,6 +48,11 @@ Future<IosPickedDirectory?> showIosLibraryFolderSheet(
   );
   if (location == null || !context.mounted) return null;
   if (location == _LibraryFolderLocation.files) {
+    // The pop result arrives before the exit animation finishes. Let Flutter
+    // remove its sheet before UIKit presents the Files interface.
+    final route = choiceRoute;
+    if (route != null) await route.completed;
+    if (!context.mounted) return null;
     // Keep the native picker and its bookmark for folders outside our sandbox.
     return PlatformBridge.pickIosDirectory();
   }

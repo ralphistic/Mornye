@@ -1,0 +1,184 @@
+name: Mornye 5.5.5 folder picker candidate
+on:
+  push:
+    branches:
+      - fix/v5.5.5-ios-folder-picker
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-555-folder-picker-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  rust-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: rust_backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Activate pinned Rust toolchain
+        run: rustup show
+      - name: Install native build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust_backend
+      - name: ICC and core artwork regression
+        run: |
+          cargo test --locked -p mornye-core cover:: -- --nocapture
+      - name: Library cover regressions
+        run: |
+          cargo test --locked -p mornye-extensions backend::cover::tests:: -- --nocapture
+      - name: Native memory pressure cache regression
+        run: |
+          cargo test --locked -p mornye-extensions backend::share::tests:: -- --nocapture
+      - name: Official native library scan regression
+        run: |
+          cargo test --locked -p mornye-extensions backend::library::scan::tests:: -- --nocapture
+  dart-storage-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version-file: .fvmrc
+          cache: true
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+      - name: Get dependencies and localization
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+      - name: Analyze migration and targeted regression tests
+        run: >-
+          flutter analyze --no-pub
+          lib/main.dart
+          lib/providers/library_collections_provider.dart
+          lib/providers/local_library_provider.dart
+          lib/screens/home_tab.dart
+          lib/screens/home_tab_widgets.dart
+          lib/screens/mornye_library_screen.dart
+          lib/screens/now_playing_screen.dart
+          lib/screens/queue_tab.dart
+          lib/screens/settings/settings_tab.dart
+          lib/screens/track_metadata_screen.dart
+          lib/services/app_state_database.dart
+          lib/services/downloaded_embedded_cover_resolver.dart
+          lib/services/downloaded_embedded_cover_resolver_playback.dart
+          lib/services/downloaded_embedded_cover_resolver_song_rows.dart
+          lib/services/library_collections_database.dart
+          lib/services/music_player_runtime.dart
+          lib/services/music_player_service.dart
+          lib/services/playable_media.dart
+          lib/services/playback_session_restore.dart
+          lib/services/playback_session_writer.dart
+          lib/services/restored_local_collections.dart
+          lib/services/sqlite_long_text.dart
+          lib/utils/playback_artwork.dart
+          lib/widgets/collection_scaffold.dart
+          lib/widgets/ios_status_bar_scroll_target.dart
+          lib/widgets/library_directory_view.dart
+          lib/widgets/local_library_artwork_builder.dart
+          lib/widgets/material_player_backdrop.dart
+          lib/widgets/mini_player.dart
+          lib/widgets/mornye_player_artwork.dart
+          lib/widgets/player_artwork.dart
+          test/local_library_artwork_builder_test.dart
+          test/music_player_playback_failures_test.dart
+          test/music_player_runtime_test.dart
+          test/playback_prepared_artwork_test.dart
+          test/playback_session_restore_test.dart
+          test/playback_session_storage_test.dart
+          test/song_list_artwork_cache_test.dart
+          test/support/prepared_playback_artwork_fixture.dart
+      - name: Verify iOS Files handoff after sheet dismissal
+        run: |
+          flutter analyze --no-pub lib/widgets/ios_library_folder_sheet.dart lib/screens/setup_screen.dart lib/screens/settings/files_settings_page.dart test/ios_library_folder_sheet_test.dart
+          flutter test --reporter expanded --timeout 90s test/ios_library_folder_sheet_test.dart test/ios_download_folder_test.dart
+      - name: Verify SQLite session storage
+        run: |
+          flutter test --reporter expanded --timeout 90s test/playback_session_storage_test.dart test/playback_session_writer_test.dart
+      - name: Verify upstream resolver with display colour conversion wiring
+        run: |
+          flutter test --reporter expanded --timeout 90s test/downloaded_embedded_cover_resolver_test.dart
+      - name: Verify playback session restore and audio continuity
+        run: |
+          flutter test --reporter expanded --timeout 90s test/playback_session_restore_test.dart test/music_player_runtime_test.dart --plain-name 'iOS playback continuity'
+          flutter test --reporter expanded --timeout 90s test/playback_session_restore_test.dart
+          flutter test --reporter expanded --timeout 90s test/music_player_playback_failures_test.dart
+      - name: Existing runtime and new media regression
+        run: |
+          flutter test --reporter expanded --timeout 90s test/music_player_runtime_test.dart test/music_player_gapless_test.dart test/music_player_prepared_start_test.dart test/music_player_automix_test.dart
+      - name: Verify collection restoration and iOS scroll helper
+        run: |
+          flutter test --reporter expanded --timeout 90s test/restored_local_collections_test.dart test/ios_status_bar_scroll_target_test.dart test/library_collections_relocation_test.dart test/collection_restore_codec_test.dart
+      - name: Verify actual artwork pixels, local cover policy and official crossfades
+        run: |
+          flutter test --reporter expanded --timeout 90s test/playback_prepared_artwork_test.dart test/player_artwork_test.dart test/local_library_artwork_builder_test.dart test/song_list_artwork_cache_test.dart test/music_player_media_metadata_test.dart test/playback_artwork_test.dart test/audio_service_playback_sync_test.dart
+      - name: Verify official library paging and routes
+        run: |
+          flutter test --reporter expanded --timeout 90s test/queue_library_pager_test.dart test/library_browse_sqlite_paging_test.dart test/now_playing_route_test.dart test/lazy_tab_view_test.dart
+  build-ios:
+    needs: [dart-storage-regression, rust-regression]
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      MORNYE_DISCORD_SDK: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Select official Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app
+          xcodebuild -version
+      - name: Build Rust backend for iOS
+        run: bash scripts/build_ios.sh
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version-file: .fvmrc
+          cache: true
+      - name: Prepare Flutter and dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+          dart scripts/prepare_flutter_sdk.dart
+          dart run flutter_launcher_icons
+          cd ios
+          pod install
+      - name: Archive unsigned iOS app
+        run: |
+          flutter build ios --release --no-codesign --config-only --target lib/main.dart --dart-define="MORNYE_MOBILE=true" --dart-define="GIT_COMMIT=$(git rev-parse --short=8 HEAD)" --build-name=5.5.5 --build-number=185
+          cd ios
+          xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
+      - name: Verify native backend and package IPA
+        run: |
+          app=ios/build/Runner.xcarchive/Products/Applications/Runner.app
+          python3 -m unittest discover -s scripts -p 'test_check_backend_ios.py'
+          python3 scripts/check_backend_ios.py "$app" --dsym ios/build/Runner.xcarchive/dSYMs/Runner.app.dSYM --backend rust --archs arm64 --platform ios --release
+          test -s "$app/Extensions/LinkNowPlaying.appex/LinkNowPlaying"
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -d "$app/_CodeSignature"
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert p["UIFileSharingEnabled"] is True; assert p["LSSupportsOpeningDocumentsInPlace"] is True; print("File Sharing and opening in place enabled")' "$app/Info.plist"
+          mkdir -p build/ios/ipa/Payload
+          ditto "$app" build/ios/ipa/Payload/Runner.app
+          cp docs/IOS_555_MIGRATION.md build/ios/ipa/MIGRATION.md
+          cp docs/IOS_FOLDER_PICKER_185.md build/ios/ipa/FOLDER_PICKER.md
+          cd build/ios/ipa
+          zip -qry Mornye-v5.5.5-build185-unsigned.ipa Payload
+          unzip -tq Mornye-v5.5.5-build185-unsigned.ipa
+          python3 -c "import plistlib,zipfile; z=zipfile.ZipFile('Mornye-v5.5.5-build185-unsigned.ipa'); p=plistlib.loads(z.read('Payload/Runner.app/Info.plist')); assert p['CFBundleShortVersionString']=='5.5.5'; assert p['CFBundleVersion']=='185'; print(p['CFBundleIdentifier'],p['CFBundleShortVersionString'],p['CFBundleVersion'])"
+          shasum -a 256 Mornye-v5.5.5-build185-unsigned.ipa > SHA256SUMS.txt
+      - name: Upload verified unsigned IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mornye-v5.5.5-build185-unsigned-ipa
+          if-no-files-found: error
+          path: |
+            build/ios/ipa/Mornye-v5.5.5-build185-unsigned.ipa
+            build/ios/ipa/SHA256SUMS.txt
+            build/ios/ipa/MIGRATION.md
+            build/ios/ipa/FOLDER_PICKER.md

@@ -724,10 +724,10 @@ class _FilesSettingsPageState extends ConsumerState<FilesSettingsPage> {
                   subtitle: Text(context.l10n.setupChooseFromFilesSubtitle),
                   selected: usesFilesFolder,
                   onTap: () async {
+                    final route = ModalRoute.of(ctx);
                     Navigator.pop(ctx);
-                    await Future<void>.delayed(
-                      const Duration(milliseconds: 250),
-                    );
+                    if (route != null) await route.completed;
+                    if (!context.mounted) return;
                     IosPickedDirectory? picked;
                     try {
                       picked = await PlatformBridge.pickIosDirectory();

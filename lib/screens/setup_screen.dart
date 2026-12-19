@@ -553,10 +553,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                   ),
                   title: Text(context.l10n.setupChooseFromFiles),
                   onTap: () async {
+                    final route = ModalRoute.of(ctx);
                     Navigator.pop(ctx);
-                    await Future<void>.delayed(
-                      const Duration(milliseconds: 250),
-                    );
+                    if (route != null) await route.completed;
+                    if (!mounted) return;
 
                     IosPickedDirectory? picked;
                     try {

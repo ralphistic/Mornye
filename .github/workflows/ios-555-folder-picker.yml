@@ -151,7 +151,7 @@ jobs:
           pod install
       - name: Archive unsigned iOS app
         run: |
-          flutter build ios --release --no-codesign --config-only --target lib/main.dart --dart-define="MORNYE_MOBILE=true" --dart-define="GIT_COMMIT=$(git rev-parse --short=8 HEAD)" --build-name=5.5.5 --build-number=185
+          flutter build ios --release --no-codesign --config-only --target lib/main.dart --dart-define="MORNYE_MOBILE=true" --dart-define="GIT_COMMIT=$(git rev-parse --short=8 HEAD)" --build-name=5.5.5 --build-number=186
           cd ios
           xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
       - name: Verify native backend and package IPA
@@ -166,19 +166,19 @@ jobs:
           mkdir -p build/ios/ipa/Payload
           ditto "$app" build/ios/ipa/Payload/Runner.app
           cp docs/IOS_555_MIGRATION.md build/ios/ipa/MIGRATION.md
-          cp docs/IOS_FOLDER_PICKER_185.md build/ios/ipa/FOLDER_PICKER.md
+          cp docs/IOS_FOLDER_PICKER_186.md build/ios/ipa/FOLDER_PICKER.md
           cd build/ios/ipa
-          zip -qry Mornye-v5.5.5-build185-unsigned.ipa Payload
-          unzip -tq Mornye-v5.5.5-build185-unsigned.ipa
-          python3 -c "import plistlib,zipfile; z=zipfile.ZipFile('Mornye-v5.5.5-build185-unsigned.ipa'); p=plistlib.loads(z.read('Payload/Runner.app/Info.plist')); assert p['CFBundleShortVersionString']=='5.5.5'; assert p['CFBundleVersion']=='185'; print(p['CFBundleIdentifier'],p['CFBundleShortVersionString'],p['CFBundleVersion'])"
-          shasum -a 256 Mornye-v5.5.5-build185-unsigned.ipa > SHA256SUMS.txt
+          zip -qry Mornye-v5.5.5-build186-unsigned.ipa Payload
+          unzip -tq Mornye-v5.5.5-build186-unsigned.ipa
+          python3 -c "import plistlib,zipfile; z=zipfile.ZipFile('Mornye-v5.5.5-build186-unsigned.ipa'); p=plistlib.loads(z.read('Payload/Runner.app/Info.plist')); assert p['CFBundleShortVersionString']=='5.5.5'; assert p['CFBundleVersion']=='186'; print(p['CFBundleIdentifier'],p['CFBundleShortVersionString'],p['CFBundleVersion'])"
+          shasum -a 256 Mornye-v5.5.5-build186-unsigned.ipa > SHA256SUMS.txt
       - name: Upload verified unsigned IPA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: mornye-v5.5.5-build185-unsigned-ipa
+          name: mornye-v5.5.5-build186-unsigned-ipa
           if-no-files-found: error
           path: |
-            build/ios/ipa/Mornye-v5.5.5-build185-unsigned.ipa
+            build/ios/ipa/Mornye-v5.5.5-build186-unsigned.ipa
             build/ios/ipa/SHA256SUMS.txt
             build/ios/ipa/MIGRATION.md
             build/ios/ipa/FOLDER_PICKER.md

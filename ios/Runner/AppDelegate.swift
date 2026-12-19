@@ -831,12 +831,8 @@ import UniformTypeIdentifiers
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder])
         picker.delegate = self
         picker.allowsMultipleSelection = false
-        // Opened without a folder the picker returns to its last tab, and on
-        // Recents its Open button looks active but does nothing.
-        picker.directoryURL = FileManager.default.urls(
-            for: .documentDirectory,
-            in: .userDomainMask
-        ).first
+        // Leave the initial location to Files. Forcing the app's Documents
+        // folder is the only native-picker variable changed in Build 186.
         topController.present(picker, animated: true)
     }
 

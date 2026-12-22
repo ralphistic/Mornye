@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
@@ -20,6 +22,7 @@ import 'package:mornye/services/library_row_mapper.dart';
 import 'package:mornye/services/library_schema.dart';
 import 'package:mornye/services/library_android_covers.dart';
 import 'package:mornye/services/platform_bridge.dart';
+import 'package:mornye/services/ios_library_folder_access.dart';
 import 'package:mornye/services/sqlite_helpers.dart' as sqlite;
 
 export 'package:mornye/models/library_database_models.dart';
@@ -56,6 +59,7 @@ class LibraryDatabase {
   final _shadow = sqlite.LibraryShadowSnapshot();
   ({Database db, String stamp, LocalLibraryLookupIndex index})? _lookupIndex;
   final Database? _databaseOverride;
+  final _iosFolderAccess = IosLibraryFolderAccess();
 
   LibraryDatabase._init() : _databaseOverride = null;
 
@@ -94,6 +98,9 @@ class LibraryDatabase {
       // opening an existing database in case an earlier setup was
       // interrupted; unsupported SQLite builds remain on the LIKE fallback.
       _searchFtsAvailable ??= await LibrarySchema.createSearchFts(db);
+      // Queue restoration, artwork and indexed playback all open this DB.
+      // Reacquire the saved iOS grants before any of them read file paths.
+      await _refreshIosFolderAccess(db);
       return db;
     });
   }
@@ -285,8 +292,29 @@ class LibraryDatabase {
     });
   }
 
+  Future<void> _refreshIosFolderAccess(Database db) async {
+    if (!Platform.isIOS || _databaseOverride != null) return;
+    try {
+      await _iosFolderAccess.refresh(() async {
+        final rows = await db.query(
+          'library_sources',
+          columns: ['id', 'bookmark'],
+          where: "enabled = 1 AND bookmark IS NOT NULL AND bookmark != ''",
+        );
+        return {
+          for (final row in rows)
+            row['id'] as String: row['bookmark'] as String,
+        };
+      });
+    } catch (error) {
+      // Access can be temporarily unavailable; leave all rows intact.
+      _log.w('Could not retain iOS Library folder access: $error');
+    }
+  }
+
   Future<List<LocalLibrarySource>> getSources() async {
     final db = await database;
+    await _refreshIosFolderAccess(db);
     final rows = await db.rawQuery('''
       SELECT s.*, COUNT(l.id) AS track_count
       FROM library_sources s
@@ -356,6 +384,7 @@ class LibraryDatabase {
     if (updated == 0) {
       await db.insert('library_sources', {'id': source.id, ...values});
     }
+    await _refreshIosFolderAccess(db);
   }
 
   Future<void> updateSourceState(
@@ -387,6 +416,7 @@ class LibraryDatabase {
       where: 'id = ?',
       whereArgs: [sourceId],
     );
+    if (enabled != null) await _refreshIosFolderAccess(db);
   }
 
   Future<void> migrateLegacySource({
@@ -455,6 +485,7 @@ class LibraryDatabase {
         );
       }
     });
+    await _refreshIosFolderAccess(db);
   }
 
   String _orderByForSort(LocalLibrarySortMode sortMode) {
@@ -1182,6 +1213,9 @@ class LibraryDatabase {
   Future<void> close() async {
     final db = await database;
     await db.close();
+    if (Platform.isIOS && _databaseOverride == null) {
+      await _iosFolderAccess.releaseAll();
+    }
     if (_databaseOverride == null) _database.reset();
     _historyAttached = false;
     _fileSizes = null;

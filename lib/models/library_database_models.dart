@@ -227,6 +227,7 @@ class LocalLibrarySource {
   bool get isIndexed => lastScannedAt != null || trackCount > 0;
 
   LocalLibrarySource copyWith({
+    String? bookmark,
     bool? enabled,
     bool? available,
     int? trackCount,
@@ -239,7 +240,7 @@ class LocalLibrarySource {
       id: id,
       path: path,
       displayName: displayName,
-      bookmark: bookmark,
+      bookmark: bookmark ?? this.bookmark,
       volumeId: volumeId,
       isRemovable: isRemovable,
       enabled: enabled ?? this.enabled,

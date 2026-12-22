@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/audio_file_open_service.dart';
+import 'package:mornye/services/library_database.dart';
 import 'package:mornye/services/playable_media.dart';
 import 'package:mornye/services/platform_bridge.dart';
 import 'package:mornye/utils/audio_format_utils.dart';
@@ -85,6 +86,23 @@ class OpenAudioController extends Notifier<bool> {
       );
       if (access == null) {
         throw const FileSystemException('Folder access was not granted');
+      }
+      if (!ref.mounted) {
+        await PlatformBridge.stopAccessingIosBookmark(access);
+        return;
+      }
+      // Choosing an already indexed folder is also a safe way to renew its
+      // persisted grant. Do not create a second source or scan the Library.
+      // Matching the exact path avoids associating a different folder by name.
+      try {
+        final db = LibraryDatabase.instance;
+        final existing = await db.getSourceByPath(access.path);
+        if (existing != null && existing.bookmark != folder.bookmark) {
+          await db.upsertSource(existing.copyWith(bookmark: folder.bookmark));
+        }
+      } catch (_) {
+        // Renewal is best-effort; the just-acquired lease still permits
+        // direct playback even if the index is temporarily unavailable.
       }
       if (!ref.mounted) {
         await PlatformBridge.stopAccessingIosBookmark(access);

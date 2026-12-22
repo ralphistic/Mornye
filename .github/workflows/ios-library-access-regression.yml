@@ -1,0 +1,35 @@
+name: iOS Library folder access regression
+on:
+  push:
+    branches: [fix/v5.5.5-ios-library-access]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version-file: .fvmrc
+          cache: true
+      - name: Prepare SDK and package
+        run: |
+          dart scripts/prepare_flutter_sdk.dart
+          flutter pub get
+          dart scripts/gen_l10n.dart
+      - name: Analyze source correction
+        run: >-
+          flutter analyze --no-pub
+          lib/services/ios_library_folder_access.dart
+          lib/services/library_database.dart
+          lib/controllers/open_audio_controller.dart
+          lib/providers/local_library_provider.dart
+          lib/models/library_database_models.dart
+          test/ios_library_folder_access_test.dart
+      - name: Verify preserved index and folder access
+        run: |
+          flutter test --reporter expanded --timeout 90s test/ios_library_folder_access_test.dart test/library_ios_container_migration_test.dart test/library_loading_test.dart test/playback_path_resolution_test.dart test/ios_library_folder_sheet_test.dart test/restored_local_collections_test.dart test/playback_session_restore_test.dart

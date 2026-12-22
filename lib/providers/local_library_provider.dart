@@ -465,18 +465,24 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
     final existing = await _db.getSourceByPath(trimmedPath);
     if (existing != null) {
       _sourceVersion++;
-      await _db.updateSourceState(
-        existing.id,
+      final refreshed = existing.copyWith(
+        bookmark: bookmark?.trim().isNotEmpty == true ? bookmark : null,
         enabled: true,
         available: true,
         lastSeenAt: DateTime.now(),
       );
+      if (refreshed.bookmark != existing.bookmark) {
+        await _db.upsertSource(refreshed);
+      } else {
+        await _db.updateSourceState(
+          existing.id,
+          enabled: true,
+          available: true,
+          lastSeenAt: refreshed.lastSeenAt,
+        );
+      }
       await _refreshSummaryFromStorage();
-      return existing.copyWith(
-        enabled: true,
-        available: true,
-        lastSeenAt: DateTime.now(),
-      );
+      return refreshed;
     }
 
     final source = LocalLibrarySource(

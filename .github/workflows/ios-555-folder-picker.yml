@@ -1,13 +1,13 @@
-name: Mornye 5.5.5 folder picker candidate
+name: Mornye 5.5.5 Build 187 verified iOS access correction
 on:
   push:
     branches:
-      - fix/v5.5.5-ios-folder-picker
+      - fix/v5.5.5-ios-library-access
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ios-555-folder-picker-${{ github.sha }}
+  group: ios-555-library-access-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   rust-regression:
@@ -95,6 +95,9 @@ jobs:
           test/playback_session_storage_test.dart
           test/song_list_artwork_cache_test.dart
           test/support/prepared_playback_artwork_fixture.dart
+      - name: Verify automatic iOS folder access across sessions
+        run: |
+          flutter test --reporter expanded --timeout 90s test/ios_library_folder_access_test.dart test/library_ios_container_migration_test.dart test/library_loading_test.dart test/playback_path_resolution_test.dart
       - name: Verify iOS Files handoff after sheet dismissal
         run: |
           flutter analyze --no-pub lib/widgets/ios_library_folder_sheet.dart lib/screens/setup_screen.dart lib/screens/settings/files_settings_page.dart test/ios_library_folder_sheet_test.dart
@@ -151,7 +154,7 @@ jobs:
           pod install
       - name: Archive unsigned iOS app
         run: |
-          flutter build ios --release --no-codesign --config-only --target lib/main.dart --dart-define="MORNYE_MOBILE=true" --dart-define="GIT_COMMIT=$(git rev-parse --short=8 HEAD)" --build-name=5.5.5 --build-number=186
+          flutter build ios --release --no-codesign --config-only --target lib/main.dart --dart-define="MORNYE_MOBILE=true" --dart-define="GIT_COMMIT=$(git rev-parse --short=8 HEAD)" --build-name=5.5.5 --build-number=187
           cd ios
           xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
       - name: Verify native backend and package IPA
@@ -167,18 +170,20 @@ jobs:
           ditto "$app" build/ios/ipa/Payload/Runner.app
           cp docs/IOS_555_MIGRATION.md build/ios/ipa/MIGRATION.md
           cp docs/IOS_FOLDER_PICKER_186.md build/ios/ipa/FOLDER_PICKER.md
+          cp docs/IOS_LIBRARY_FOLDER_ACCESS.md build/ios/ipa/LIBRARY_ACCESS.md
           cd build/ios/ipa
-          zip -qry Mornye-v5.5.5-build186-unsigned.ipa Payload
-          unzip -tq Mornye-v5.5.5-build186-unsigned.ipa
-          python3 -c "import plistlib,zipfile; z=zipfile.ZipFile('Mornye-v5.5.5-build186-unsigned.ipa'); p=plistlib.loads(z.read('Payload/Runner.app/Info.plist')); assert p['CFBundleShortVersionString']=='5.5.5'; assert p['CFBundleVersion']=='186'; print(p['CFBundleIdentifier'],p['CFBundleShortVersionString'],p['CFBundleVersion'])"
-          shasum -a 256 Mornye-v5.5.5-build186-unsigned.ipa > SHA256SUMS.txt
+          zip -qry Mornye-v5.5.5-build187-unsigned.ipa Payload
+          unzip -tq Mornye-v5.5.5-build187-unsigned.ipa
+          python3 -c "import plistlib,zipfile; z=zipfile.ZipFile('Mornye-v5.5.5-build187-unsigned.ipa'); p=plistlib.loads(z.read('Payload/Runner.app/Info.plist')); assert p['CFBundleShortVersionString']=='5.5.5'; assert p['CFBundleVersion']=='187'; print(p['CFBundleIdentifier'],p['CFBundleShortVersionString'],p['CFBundleVersion'])"
+          shasum -a 256 Mornye-v5.5.5-build187-unsigned.ipa > SHA256SUMS.txt
       - name: Upload verified unsigned IPA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: mornye-v5.5.5-build186-unsigned-ipa
+          name: mornye-v5.5.5-build187-unsigned-ipa
           if-no-files-found: error
           path: |
-            build/ios/ipa/Mornye-v5.5.5-build186-unsigned.ipa
+            build/ios/ipa/Mornye-v5.5.5-build187-unsigned.ipa
             build/ios/ipa/SHA256SUMS.txt
             build/ios/ipa/MIGRATION.md
             build/ios/ipa/FOLDER_PICKER.md
+            build/ios/ipa/LIBRARY_ACCESS.md

@@ -19,10 +19,22 @@ workflows:
           printf '%s\n' "$xcode_version"
           [[ "$xcode_version" == "Xcode 27.1"* ]]
           flutter --version
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/mornye-rustup-init.sh
+            sh /tmp/mornye-rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.1
+          fi
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup default 1.100.1
+          rustup target add --toolchain 1.100.1 aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          cd rust_backend
+          rustc --version
+          cargo --version
           rustup show
       - name: Build Rust backend for iOS
         script: |
           set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
           bash scripts/build_ios.sh
       - name: Prepare Flutter and dependencies
         script: |

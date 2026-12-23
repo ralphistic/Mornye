@@ -12,9 +12,12 @@ workflows:
       - name: Verify toolchain and exact source
         script: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "e999e09582fc10948ad4d710b646fcb5073edde0"
-          xcodebuild -version
-          xcodebuild -version | grep -q 'Xcode 27.1'
+          fix=e999e09582fc10948ad4d710b646fcb5073edde0
+          git cat-file -e "$fix^{commit}" || git fetch --depth=1 origin "$fix"
+          git diff --exit-code "$fix" HEAD -- . ':(exclude)codemagic.yaml'
+          xcode_version="$(xcodebuild -version)"
+          printf '%s\n' "$xcode_version"
+          [[ "$xcode_version" == "Xcode 27.1"* ]]
           flutter --version
           rustup show
       - name: Build Rust backend for iOS

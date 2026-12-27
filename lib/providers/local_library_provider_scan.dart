@@ -276,14 +276,12 @@ extension _LocalLibraryScan on LocalLibraryNotifier {
           iosBookmark,
         );
         resolvedPath = securityAccess?.path;
-        if (securityAccess != null) {
-          _log.i('Started iOS security-scoped access: $resolvedPath');
-        } else {
-          _log.w(
-            'Failed to start iOS security-scoped access, '
-            'falling back to original path',
+        if (!isSameIosLibraryFolder(folderPath, securityAccess)) {
+          throw const FileSystemException(
+            'Music folder access is temporarily unavailable. Reconnect the original folder if it persists.',
           );
         }
+        _log.i('Started iOS security-scoped access: $resolvedPath');
       }
       if (!ref.mounted || _scanCancelRequested) return;
       final effectiveFolderPath = resolvedPath ?? folderPath;

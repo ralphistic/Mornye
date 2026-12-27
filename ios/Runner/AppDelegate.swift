@@ -897,7 +897,16 @@ import UniformTypeIdentifiers
         securityScopedAccessLock.lock()
         securityScopedAccesses[token] = (url, scope)
         securityScopedAccessLock.unlock()
-        return ["path": url.path, "token": token]
+        var response = ["path": url.path, "token": token]
+        // A successfully resolved stale bookmark is renewable while the grant
+        // remains active. Never fail a valid lease just because renewal fails.
+        if isStale,
+           let refreshed = try? url.bookmarkData(
+               options: [], includingResourceValuesForKeys: nil, relativeTo: nil
+           ) {
+            response["refreshedBookmark"] = refreshed.base64EncodedString()
+        }
+        return response
     }
 
     /// Releases only the lease identified by the caller's token.

@@ -13,7 +13,13 @@ class IosSecurityScopedAccess {
   final String path;
   final String token;
 
-  const IosSecurityScopedAccess({required this.path, required this.token});
+  final String? refreshedBookmark;
+
+  const IosSecurityScopedAccess({
+    required this.path,
+    required this.token,
+    this.refreshedBookmark,
+  });
 }
 
 class ContentUriPlaybackLease {

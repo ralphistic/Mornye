@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:mornye/models/track.dart';
 import 'package:mornye/services/history_database.dart';
 import 'package:mornye/services/download_file_recovery.dart';
@@ -56,6 +58,10 @@ resolveTrackFiles(
 }) async {
   if (tracks.isEmpty) {
     return (paths: const <String?>[], missingHistoryIds: const <String>{});
+  }
+  if (includeLocal && Platform.isIOS) {
+    // Refresh a dormant Files provider before checking hundreds of paths.
+    await library.ensureIosLibraryPlaybackAccess();
   }
   final localFuture = includeLocal
       ? library.findExistingBatch([

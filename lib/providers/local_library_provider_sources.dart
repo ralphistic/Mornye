@@ -207,7 +207,7 @@ extension _LocalLibrarySources on LocalLibraryNotifier {
     return _networkAvailability?.call(Uri.tryParse(path)?.host ?? '');
   }
 
-  Future<bool?> _probePathAvailability(String path, {String? bookmark}) async {
+  Future<bool?> _probePathAvailability(String path, {String? bookmark, String? sourceId}) async {
     // Network outages are transient. Keep the indexed collection visible;
     // opening/scanning a source reports connectivity errors without dropping it.
     if (path.startsWith('network://')) return true;
@@ -219,13 +219,16 @@ extension _LocalLibrarySources on LocalLibraryNotifier {
         return await PlatformBridge.probeSafTreeReadAccess(path);
       }
       if (Platform.isIOS && bookmark != null && bookmark.trim().isNotEmpty) {
-        final access = await PlatformBridge.startAccessingIosBookmark(bookmark);
-        if (access == null) return false;
-        try {
-          return await Directory(access.path).exists();
-        } finally {
-          await PlatformBridge.stopAccessingIosBookmark(access);
-        }
+        return await probeIosLibraryFolder(
+          path: path,
+          bookmark: bookmark,
+          start: PlatformBridge.startAccessingIosBookmark,
+          stop: PlatformBridge.stopAccessingIosBookmark,
+          readable: iosLibraryDirectoryReadable,
+          persistRenewal: sourceId == null ? null : (access) async {
+            await _db.persistIosBookmarkRenewal(sourceId, bookmark, access);
+          },
+        );
       }
       return await Directory(path).exists();
     } catch (error) {
@@ -257,6 +260,7 @@ extension _LocalLibrarySources on LocalLibraryNotifier {
             : await _probePathAvailability(
                 source.path,
                 bookmark: source.bookmark,
+                sourceId: source.id,
               );
         if (!ref.mounted ||
             sourceVersion != _sourceVersion ||

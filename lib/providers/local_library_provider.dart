@@ -17,6 +17,7 @@ import 'package:mornye/services/downloaded_embedded_cover_resolver.dart';
 import 'package:mornye/services/library_cleanup.dart';
 import 'package:mornye/services/library_collections_database.dart';
 import 'package:mornye/services/library_database.dart';
+import 'package:mornye/services/ios_library_folder_access.dart';
 import 'package:mornye/services/network_library_scanner.dart';
 import 'package:mornye/services/network_storage_service.dart';
 import 'package:mornye/services/notification_service.dart';
@@ -780,7 +781,7 @@ class LocalLibraryNotifier extends Notifier<LocalLibraryState> {
           securityAccess = await PlatformBridge.startAccessingIosBookmark(
             source.bookmark!,
           );
-          if (securityAccess == null) continue;
+          if (!isSameIosLibraryFolder(source.path, securityAccess)) continue;
         }
         removed += await _db.cleanupMissingFiles(
           sourceId: source.id,

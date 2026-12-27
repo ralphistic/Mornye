@@ -3176,7 +3176,14 @@ class PlatformBridge {
           token.trim().isEmpty) {
         throw const FormatException('Invalid iOS bookmark access lease');
       }
-      return IosSecurityScopedAccess(path: path, token: token);
+      final renewed = result['refreshedBookmark'];
+      return IosSecurityScopedAccess(
+        path: path,
+        token: token,
+        refreshedBookmark: renewed is String && renewed.isNotEmpty
+            ? renewed
+            : null,
+      );
     } catch (e) {
       _log.w('Failed to start accessing iOS bookmark: $e');
       return null;

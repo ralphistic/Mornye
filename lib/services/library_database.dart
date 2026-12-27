@@ -292,24 +292,77 @@ class LibraryDatabase {
     });
   }
 
-  Future<void> _refreshIosFolderAccess(Database db) async {
+  Future<void> _refreshIosFolderAccess(
+    Database db, {
+    bool revalidate = false,
+  }) async {
     if (!Platform.isIOS || _databaseOverride != null) return;
     try {
-      await _iosFolderAccess.refresh(() async {
-        final rows = await db.query(
-          'library_sources',
-          columns: ['id', 'bookmark'],
-          where: "enabled = 1 AND bookmark IS NOT NULL AND bookmark != ''",
-        );
-        return {
-          for (final row in rows)
-            row['id'] as String: row['bookmark'] as String,
-        };
-      });
+      await _iosFolderAccess.refresh(
+        () async {
+          final rows = await db.query(
+            'library_sources',
+            columns: ['id', 'bookmark'],
+            where: "enabled = 1 AND bookmark IS NOT NULL AND bookmark != ''",
+          );
+          return {
+            for (final row in rows)
+              row['id'] as String: row['bookmark'] as String,
+          };
+        },
+        persistRenewal: (sourceId, oldBookmark, access) =>
+            _persistIosBookmarkRenewal(db, sourceId, oldBookmark, access),
+        validateHeld: revalidate ? iosLibraryDirectoryReadable : null,
+      );
     } catch (error) {
       // Access can be temporarily unavailable; leave all rows intact.
       _log.w('Could not retain iOS Library folder access: $error');
     }
+  }
+
+  /// Revalidate a retained grant before user-initiated playback. This does
+  /// not rescan the library, remove tracks or modify its collections.
+  Future<void> ensureIosLibraryPlaybackAccess() async {
+    if (!Platform.isIOS) return;
+    try {
+      await _refreshIosFolderAccess(await database, revalidate: true);
+    } catch (error) {
+      _log.w('Could not revalidate iOS Library playback access: $error');
+    }
+  }
+
+  Future<bool> persistIosBookmarkRenewal(
+    String sourceId,
+    String oldBookmark,
+    IosSecurityScopedAccess access,
+  ) async => _persistIosBookmarkRenewal(
+    await database, sourceId, oldBookmark, access,
+  );
+
+  Future<bool> _persistIosBookmarkRenewal(
+    Database db,
+    String sourceId,
+    String oldBookmark,
+    IosSecurityScopedAccess access,
+  ) async {
+    final renewed = access.refreshedBookmark;
+    if (renewed == null || renewed.isEmpty || renewed == oldBookmark) return false;
+    final rows = await db.query(
+      'library_sources',
+      columns: ['path'],
+      where: 'id = ? AND bookmark = ? AND enabled = 1',
+      whereArgs: [sourceId, oldBookmark],
+      limit: 1,
+    );
+    if (rows.isEmpty || !isSameIosLibraryFolder(rows.first['path'] as String, access)) {
+      return false;
+    }
+    return await db.update(
+      'library_sources',
+      {'bookmark': renewed},
+      where: 'id = ? AND bookmark = ? AND enabled = 1 AND path = ?',
+      whereArgs: [sourceId, oldBookmark, rows.first['path']],
+    ) == 1;
   }
 
   Future<List<LocalLibrarySource>> getSources() async {

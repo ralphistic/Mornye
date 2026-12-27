@@ -71,6 +71,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     bool? explicit,
   }) async {
     _cancelQueueRequest();
+    if (Platform.isIOS) {
+      await _library.ensureIosLibraryPlaybackAccess();
+      if (!ref.mounted) return;
+    }
     if (await _useInternalPlayer()) {
       _log.d('Playing "$title" in the internal player: $path');
       await ref
@@ -203,6 +207,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     _cancelQueueRequest();
     final request = _queueRequest = Completer<void>();
     try {
+      if (Platform.isIOS) await _library.ensureIosLibraryPlaybackAccess();
+      if (!ref.mounted || request.isCompleted) return;
       final player = ref.read(musicPlayerControllerProvider);
       final handler = await player.ensureInitialized();
       if (!ref.mounted || request.isCompleted) return;
@@ -231,6 +237,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     required String externalPath,
   }) async {
     _cancelQueueRequest();
+    if (Platform.isIOS) {
+      await _library.ensureIosLibraryPlaybackAccess();
+      if (!ref.mounted) return;
+    }
     if (await _useInternalPlayer()) {
       final items = queue.toList(growable: false);
       if (items.isEmpty) return;
@@ -315,7 +325,9 @@ class PlaybackController extends Notifier<PlaybackState> {
         return;
       }
       throw Exception(
-        'No local audio file is available to play. Download the track first.',
+        Platform.isIOS && tracks.any((t) => t.source?.toLowerCase() == 'local')
+            ? 'Music folder access is temporarily unavailable. Reconnect the existing folder in Library settings if it persists.'
+            : 'No local audio file is available to play. Download the track first.',
       );
     }
 
